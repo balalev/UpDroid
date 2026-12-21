@@ -1,0 +1,133 @@
+<resources>
+    <string name="app_name">UpDroid</string>
+
+    <!-- Navigáció -->
+    <string name="nav_updates">Frissítések</string>
+    <string name="nav_search">Keresés</string>
+    <string name="nav_apps">Appok</string>
+    <string name="nav_settings">Beállítások</string>
+
+    <!-- Frissítések képernyő -->
+    <string name="updates_checking">Források ellenőrzése…</string>
+    <string name="updates_all_up_to_date">Minden alkalmazás naprakész</string>
+    <string name="updates_available_count">%1$d frissítés érhető el</string>
+    <string name="updates_available_single">1 frissítés érhető el</string>
+    <string name="updates_update_all">Összes</string>
+    <string name="updates_refresh">Frissítés</string>
+    <string name="updates_searching_progress">Frissítések keresése…</string>
+    <string name="updates_empty_title">Nincs elérhető frissítés</string>
+    <string name="updates_empty_subtitle">Húzd lefelé a listát, vagy koppints az újraellenőrzéshez.</string>
+    <string name="updates_check_now">Ellenőrzés most</string>
+    <string name="action_update">Frissítés</string>
+    <string name="action_install">Telepítés</string>
+    <string name="action_open">Megnyitás</string>
+    <string name="action_cancel">Mégse</string>
+    <string name="action_save">Mentés</string>
+    <string name="action_continue">Tovább</string>
+    <string name="action_clear">Törlés</string>
+    <string name="action_more">További műveletek</string>
+    <string name="action_changelog">Változásnapló</string>
+    <string name="action_ignore_version">Verzió mellőzése</string>
+    <string name="action_ignore_app">Alkalmazás mellőzése</string>
+    <string name="action_unignore_app">Mellőzés feloldása</string>
+    <string name="action_open_browser">Megnyitás böngészőben</string>
+    <string name="action_open_app">App megnyitása</string>
+    <string name="action_app_info">Rendszerinfó</string>
+    <string name="changelog_empty">Ehhez a kiadáshoz nem érhető el változásnapló.</string>
+
+    <!-- Letöltés / Telepítés állapotok -->
+    <string name="state_downloading">Letöltés… %1$s</string>
+    <string name="state_installing">Telepítés folyamatban…</string>
+    <string name="state_pending_user">Jóváhagyásra vár…</string>
+    <string name="state_installed">Telepítve!</string>
+    <string name="error_signature_mismatch">Aláírás-eltérés! A letöltött APK más kulccsal van aláírva, mint a telepített app.</string>
+
+    <!-- Keresés képernyő -->
+    <string name="search_placeholder">Alkalmazás vagy csomagnév keresése…</string>
+    <string name="search_hint_min_chars">Írj be legalább 2 karaktert új alkalmazások kereséséhez az engedélyezett forrásokban.</string>
+    <string name="search_no_results">Nincs találat a(z) \"%1$s\" kifejezésre.</string>
+
+    <!-- Alkalmazások képernyő -->
+    <string name="apps_installed_count">%1$d telepített alkalmazás</string>
+    <string name="apps_filter_placeholder">Szűrés név vagy csomagnév alapján…</string>
+    <string name="apps_filter_all">Összes</string>
+    <string name="apps_filter_active">Aktív</string>
+    <string name="apps_filter_ignored">Mellőzött</string>
+    <string name="apps_link_repo">GitHub/GitLab tároló társítása</string>
+    <string name="apps_link_repo_title">Tároló társítása</string>
+    <string name="apps_link_repo_placeholder">pl. TeamNewPipe/NewPipe</string>
+    <string name="apps_details_package">Csomagnév</string>
+    <string name="apps_details_version">Verzió</string>
+    <string name="apps_details_installer">Telepítő forrás</string>
+    <string name="apps_details_installer_unknown">Ismeretlen / Kézi telepítés</string>
+    <string name="apps_details_signature">SHA-256 aláírás</string>
+    <string name="apps_details_signature_loading">Betöltés…</string>
+    <string name="apps_details_type">Típus</string>
+    <string name="apps_details_system">Rendszeralkalmazás</string>
+    <string name="apps_details_user">Felhasználói alkalmazás</string>
+
+    <!-- Beállítások képernyő -->
+    <string name="settings_section_sources">Frissítési források</string>
+    <string name="settings_section_installer">Telepítő és Shizuku</string>
+    <string name="settings_shizuku_title">Shizuku csendes telepítés</string>
+    <string name="settings_shizuku_subtitle">Frissítések automatikus telepítése jóváhagyó ablak nélkül, ha a Shizuku fut</string>
+    <string name="shizuku_status_ready">Állapot: Shizuku aktív és engedélyezve</string>
+    <string name="shizuku_status_permission">Állapot: Shizuku fut — engedély szükséges</string>
+    <string name="shizuku_status_not_running">Állapot: Shizuku telepítve, de nem fut</string>
+    <string name="shizuku_status_not_installed">Állapot: Shizuku nincs telepítve (alapértelmezett telepítő aktív)</string>
+    <string name="shizuku_grant_permission">Shizuku engedély kérése</string>
+    <string name="shizuku_recheck">Shizuku állapot újraellenőrzése</string>
+    <string name="settings_section_background">Háttér-ellenőrzés és értesítések</string>
+    <string name="settings_check_interval">Ellenőrzés gyakorisága</string>
+    <string name="settings_wifi_only_title">Csak Wi-Fi kapcsolaton</string>
+    <string name="settings_wifi_only_subtitle">Mobiladat kímélése a háttérben futó ellenőrzéskor</string>
+    <string name="settings_check_notifications">Értesítési engedély ellenőrzése</string>
+    <string name="settings_section_appearance">Megjelenés és viselkedés</string>
+    <string name="settings_theme">Téma</string>
+    <string name="settings_dynamic_color_title">Material You dinamikus színek</string>
+    <string name="settings_dynamic_color_subtitle">Háttérképhez igazodó Android 12+ színpaletta</string>
+    <string name="settings_system_apps_title">Rendszeralkalmazások megjelenítése</string>
+    <string name="settings_system_apps_subtitle">Előre telepített rendszerappok bevonása a vizsgálatba</string>
+    <string name="settings_prerelease_title">Béta és előzetes verziók</string>
+    <string name="settings_prerelease_subtitle">Alpha, beta, canary és RC frissítések megjelenítése</string>
+    <string name="settings_section_github">GitHub és egyéni tárolók</string>
+    <string name="settings_github_token_desc">Opcionális GitHub token a magasabb API limithez (60 helyett 5000 kérés/óra).</string>
+    <string name="settings_github_token_label">GitHub Personal Access Token</string>
+    <string name="settings_save_token">Token mentése</string>
+    <string name="settings_tracked_repos">Társított egyéni tárolók</string>
+    <string name="settings_remove">Eltávolítás</string>
+    <string name="settings_section_backup">Biztonsági mentés és karbantartás</string>
+    <string name="settings_export_backup">Beállítások exportálása (JSON)</string>
+    <string name="settings_import_backup">Beállítások importálása (JSON)</string>
+    <string name="settings_clear_ignored_versions">Mellőzött verziók visszaállítása (%1$d)</string>
+    <string name="settings_clear_cache">Index- és APK gyorsítótár törlése</string>
+    <string name="backup_export_success">Beállítások sikeresen exportálva</string>
+    <string name="backup_export_error">Az exportálás sikertelen</string>
+    <string name="backup_import_success">Beállítások sikeresen importálva</string>
+    <string name="backup_import_error">Érvénytelen mentési fájl</string>
+
+    <!-- Engedély párbeszédablakok -->
+    <string name="perm_notification_title">Értesítési engedély</string>
+    <string name="perm_notification_body">Az értesítések engedélyezésével az UpDroid jelezni tudja, ha új alkalmazásfrissítések érhetők el a háttérben.</string>
+    <string name="perm_install_title">Telepítési engedély szükséges</string>
+    <string name="perm_install_body">Az APK frissítések telepítéséhez engedélyezned kell az ismeretlen alkalmazások telepítését az UpDroid számára.</string>
+    <string name="perm_open_settings">Beállítások megnyitása</string>
+
+    <!-- Források -->
+    <string name="source_desc_fdroid">Hivatalos nyílt forráskódú Android tároló (index-v2)</string>
+    <string name="source_desc_izzy">Közösségi F-Droid tároló gyors frissítésekkel</string>
+    <string name="source_desc_github">GitHub Releases API nyílt forráskódú appokhoz</string>
+    <string name="source_desc_gitlab">GitLab Releases API nyílt forráskódú appokhoz</string>
+    <string name="source_desc_aptoide">Publikus Aptoide WebServices katalógus</string>
+    <string name="source_desc_apkpure">Széles alkalmazáskínálat (APK / XAPK)</string>
+    <string name="source_desc_apkmirror">Ellenőrzött kiadások katalógusa</string>
+
+    <!-- Enumok -->
+    <string name="theme_system">Rendszer</string>
+    <string name="theme_light">Világos</string>
+    <string name="theme_dark">Sötét</string>
+    <string name="interval_off">Ki</string>
+    <string name="interval_6h">6 óránként</string>
+    <string name="interval_12h">12 óránként</string>
+    <string name="interval_24h">Naponta</string>
+</resources>

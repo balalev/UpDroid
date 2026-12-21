@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.UpDroid" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#FF101512</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FF3DDC84</item>
+    </style>
+</resources>

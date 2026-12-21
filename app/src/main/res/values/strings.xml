@@ -1,0 +1,133 @@
+<resources>
+    <string name="app_name">UpDroid</string>
+
+    <!-- Navigation -->
+    <string name="nav_updates">Updates</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Updates Screen -->
+    <string name="updates_checking">Checking sources…</string>
+    <string name="updates_all_up_to_date">All apps are up to date</string>
+    <string name="updates_available_count">%1$d updates available</string>
+    <string name="updates_available_single">1 update available</string>
+    <string name="updates_update_all">Update all</string>
+    <string name="updates_refresh">Refresh</string>
+    <string name="updates_searching_progress">Checking for updates…</string>
+    <string name="updates_empty_title">No updates available</string>
+    <string name="updates_empty_subtitle">Pull down to refresh or tap below to scan again.</string>
+    <string name="updates_check_now">Check now</string>
+    <string name="action_update">Update</string>
+    <string name="action_install">Install</string>
+    <string name="action_open">Open</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_more">More actions</string>
+    <string name="action_changelog">Changelog</string>
+    <string name="action_ignore_version">Ignore version</string>
+    <string name="action_ignore_app">Ignore app</string>
+    <string name="action_unignore_app">Unignore app</string>
+    <string name="action_open_browser">Open in browser</string>
+    <string name="action_open_app">Open app</string>
+    <string name="action_app_info">System info</string>
+    <string name="changelog_empty">No changelog available for this release.</string>
+
+    <!-- Install / Download states -->
+    <string name="state_downloading">Downloading… %1$s</string>
+    <string name="state_installing">Installing…</string>
+    <string name="state_pending_user">Waiting for confirmation…</string>
+    <string name="state_installed">Installed!</string>
+    <string name="error_signature_mismatch">Signature mismatch! The downloaded APK is signed with a different key than the installed app.</string>
+
+    <!-- Search Screen -->
+    <string name="search_placeholder">Search apps or package names…</string>
+    <string name="search_hint_min_chars">Enter at least 2 characters to search across enabled sources.</string>
+    <string name="search_no_results">No results found for \"%1$s\".</string>
+
+    <!-- Apps Screen -->
+    <string name="apps_installed_count">%1$d installed apps</string>
+    <string name="apps_filter_placeholder">Filter by name or package…</string>
+    <string name="apps_filter_all">All</string>
+    <string name="apps_filter_active">Active</string>
+    <string name="apps_filter_ignored">Ignored</string>
+    <string name="apps_link_repo">Link GitHub/GitLab repo</string>
+    <string name="apps_link_repo_title">Link repository</string>
+    <string name="apps_link_repo_placeholder">e.g. TeamNewPipe/NewPipe</string>
+    <string name="apps_details_package">Package name</string>
+    <string name="apps_details_version">Version</string>
+    <string name="apps_details_installer">Installer</string>
+    <string name="apps_details_installer_unknown">Unknown / Sideloaded</string>
+    <string name="apps_details_signature">SHA-256 Signature</string>
+    <string name="apps_details_signature_loading">Loading…</string>
+    <string name="apps_details_type">Type</string>
+    <string name="apps_details_system">System app</string>
+    <string name="apps_details_user">User app</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_sources">Update sources</string>
+    <string name="settings_section_installer">Installer &amp; Shizuku</string>
+    <string name="settings_shizuku_title">Shizuku silent install</string>
+    <string name="settings_shizuku_subtitle">Install updates automatically without confirmation dialogs when Shizuku is active</string>
+    <string name="shizuku_status_ready">Status: Shizuku active &amp; authorized</string>
+    <string name="shizuku_status_permission">Status: Shizuku running — permission required</string>
+    <string name="shizuku_status_not_running">Status: Shizuku installed but not running</string>
+    <string name="shizuku_status_not_installed">Status: Shizuku not installed (standard installer will be used)</string>
+    <string name="shizuku_grant_permission">Grant Shizuku permission</string>
+    <string name="shizuku_recheck">Recheck Shizuku status</string>
+    <string name="settings_section_background">Background checks &amp; notifications</string>
+    <string name="settings_check_interval">Check frequency</string>
+    <string name="settings_wifi_only_title">Wi-Fi only</string>
+    <string name="settings_wifi_only_subtitle">Save mobile data during background checks</string>
+    <string name="settings_check_notifications">Check notification permission</string>
+    <string name="settings_section_appearance">Appearance &amp; behavior</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_dynamic_color_title">Material You dynamic colors</string>
+    <string name="settings_dynamic_color_subtitle">Match wallpaper palette on Android 12+</string>
+    <string name="settings_system_apps_title">Show system apps</string>
+    <string name="settings_system_apps_subtitle">Include pre-installed system apps in update scans</string>
+    <string name="settings_prerelease_title">Include beta &amp; pre-releases</string>
+    <string name="settings_prerelease_subtitle">Show alpha, beta, canary, and RC updates</string>
+    <string name="settings_section_github">GitHub &amp; custom repositories</string>
+    <string name="settings_github_token_desc">Optional GitHub token for higher API rate limits (5,000 instead of 60 req/hr).</string>
+    <string name="settings_github_token_label">GitHub Personal Access Token</string>
+    <string name="settings_save_token">Save token</string>
+    <string name="settings_tracked_repos">Linked custom repositories</string>
+    <string name="settings_remove">Remove</string>
+    <string name="settings_section_backup">Backup &amp; maintenance</string>
+    <string name="settings_export_backup">Export settings (JSON)</string>
+    <string name="settings_import_backup">Import settings (JSON)</string>
+    <string name="settings_clear_ignored_versions">Reset ignored versions (%1$d)</string>
+    <string name="settings_clear_cache">Clear index &amp; APK cache</string>
+    <string name="backup_export_success">Settings exported successfully</string>
+    <string name="backup_export_error">Failed to export settings</string>
+    <string name="backup_import_success">Settings imported successfully</string>
+    <string name="backup_import_error">Invalid backup file</string>
+
+    <!-- Permissions dialogs -->
+    <string name="perm_notification_title">Notification permission</string>
+    <string name="perm_notification_body">Allow notifications so UpDroid can alert you when background checks find new app updates.</string>
+    <string name="perm_install_title">Install permission required</string>
+    <string name="perm_install_body">To install APK updates, please allow UpDroid to install unknown apps in system settings.</string>
+    <string name="perm_open_settings">Open settings</string>
+
+    <!-- Sources -->
+    <string name="source_desc_fdroid">Official open-source Android repository (index-v2)</string>
+    <string name="source_desc_izzy">Community F-Droid repository with fast updates</string>
+    <string name="source_desc_github">GitHub Releases API for open-source apps</string>
+    <string name="source_desc_gitlab">GitLab Releases API for open-source apps</string>
+    <string name="source_desc_aptoide">Public Aptoide WebServices catalog</string>
+    <string name="source_desc_apkpure">Wide Android app catalog (APK / XAPK)</string>
+    <string name="source_desc_apkmirror">Verified Android releases catalog</string>
+
+    <!-- Enums -->
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="interval_off">Off</string>
+    <string name="interval_6h">Every 6h</string>
+    <string name="interval_12h">Every 12h</string>
+    <string name="interval_24h">Daily</string>
+</resources>

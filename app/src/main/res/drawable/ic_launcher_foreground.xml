@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Android mascot antennae -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,35 L40,27"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M63,35 L68,27"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Android mascot head (clean dome) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M35,51 C35,40.5 43.5,33 54,33 C64.5,33 73,40.5 73,51 Z" />
+
+    <!-- Android mascot eyes -->
+    <path
+        android:fillColor="#FF3DDC84"
+        android:pathData="M45,42.5 A2.6,2.6 0 1,1 44.99,42.5 Z" />
+    <path
+        android:fillColor="#FF3DDC84"
+        android:pathData="M63,42.5 A2.6,2.6 0 1,1 62.99,42.5 Z" />
+
+    <!-- Android mascot rounded body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M35,54 L73,54 L73,74 C73,77.8 69.8,81 66,81 L42,81 C38.2,81 35,77.8 35,74 Z" />
+
+    <!-- Simple crisp upward arrow on the mascot's chest -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,75 L54,60 M47,66 L54,59 L61,66"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FF3DDC84"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

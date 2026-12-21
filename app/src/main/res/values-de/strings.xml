@@ -1,0 +1,133 @@
+<resources>
+    <string name="app_name">UpDroid</string>
+
+    <!-- Navigation -->
+    <string name="nav_updates">Updates</string>
+    <string name="nav_search">Suche</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_settings">Einstellungen</string>
+
+    <!-- Updates Screen -->
+    <string name="updates_checking">Quellen werden geprüft…</string>
+    <string name="updates_all_up_to_date">Alle Apps sind aktuell</string>
+    <string name="updates_available_count">%1$d Updates verfügbar</string>
+    <string name="updates_available_single">1 Update verfügbar</string>
+    <string name="updates_update_all">Alle</string>
+    <string name="updates_refresh">Aktualisieren</string>
+    <string name="updates_searching_progress">Suche nach Updates…</string>
+    <string name="updates_empty_title">Keine Updates verfügbar</string>
+    <string name="updates_empty_subtitle">Zum Aktualisieren nach unten ziehen oder unten tippen.</string>
+    <string name="updates_check_now">Jetzt prüfen</string>
+    <string name="action_update">Aktualisieren</string>
+    <string name="action_install">Installieren</string>
+    <string name="action_open">Öffnen</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_save">Speichern</string>
+    <string name="action_continue">Weiter</string>
+    <string name="action_clear">Löschen</string>
+    <string name="action_more">Weitere Aktionen</string>
+    <string name="action_changelog">Änderungsprotokoll</string>
+    <string name="action_ignore_version">Version ignorieren</string>
+    <string name="action_ignore_app">App ignorieren</string>
+    <string name="action_unignore_app">Nicht mehr ignorieren</string>
+    <string name="action_open_browser">Im Browser öffnen</string>
+    <string name="action_open_app">App öffnen</string>
+    <string name="action_app_info">App-Info</string>
+    <string name="changelog_empty">Für diese Version ist kein Änderungsprotokoll verfügbar.</string>
+
+    <!-- Install / Download states -->
+    <string name="state_downloading">Wird heruntergeladen… %1$s</string>
+    <string name="state_installing">Wird installiert…</string>
+    <string name="state_pending_user">Warte auf Bestätigung…</string>
+    <string name="state_installed">Installiert!</string>
+    <string name="error_signature_mismatch">Signatur stimmt nicht überein! Die APK wurde mit einem anderen Schlüssel signiert.</string>
+
+    <!-- Search Screen -->
+    <string name="search_placeholder">Apps oder Paketnamen suchen…</string>
+    <string name="search_hint_min_chars">Gib mindestens 2 Zeichen ein, um in aktivierten Quellen zu suchen.</string>
+    <string name="search_no_results">Keine Ergebnisse für „%1$s“ gefunden.</string>
+
+    <!-- Apps Screen -->
+    <string name="apps_installed_count">%1$d installierte Apps</string>
+    <string name="apps_filter_placeholder">Nach Name oder Paket filtern…</string>
+    <string name="apps_filter_all">Alle</string>
+    <string name="apps_filter_active">Aktiv</string>
+    <string name="apps_filter_ignored">Ignoriert</string>
+    <string name="apps_link_repo">GitHub/GitLab-Repo verknüpfen</string>
+    <string name="apps_link_repo_title">Repository verknüpfen</string>
+    <string name="apps_link_repo_placeholder">z. B. TeamNewPipe/NewPipe</string>
+    <string name="apps_details_package">Paketname</string>
+    <string name="apps_details_version">Version</string>
+    <string name="apps_details_installer">Installationsquelle</string>
+    <string name="apps_details_installer_unknown">Unbekannt / Sideload</string>
+    <string name="apps_details_signature">SHA-256 Signatur</string>
+    <string name="apps_details_signature_loading">Wird geladen…</string>
+    <string name="apps_details_type">Typ</string>
+    <string name="apps_details_system">System-App</string>
+    <string name="apps_details_user">Benutzer-App</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_sources">Update-Quellen</string>
+    <string name="settings_section_installer">Installer &amp; Shizuku</string>
+    <string name="settings_shizuku_title">Stille Shizuku-Installation</string>
+    <string name="settings_shizuku_subtitle">Updates automatisch ohne Bestätigungsdialog installieren, wenn Shizuku aktiv ist</string>
+    <string name="shizuku_status_ready">Status: Shizuku aktiv &amp; autorisiert</string>
+    <string name="shizuku_status_permission">Status: Shizuku läuft — Berechtigung erforderlich</string>
+    <string name="shizuku_status_not_running">Status: Shizuku installiert, aber nicht aktiv</string>
+    <string name="shizuku_status_not_installed">Status: Shizuku nicht installiert (Standard-Installer aktiv)</string>
+    <string name="shizuku_grant_permission">Shizuku-Berechtigung anfordern</string>
+    <string name="shizuku_recheck">Shizuku-Status erneut prüfen</string>
+    <string name="settings_section_background">Hintergrundprüfung &amp; Benachrichtigungen</string>
+    <string name="settings_check_interval">Prüfintervall</string>
+    <string name="settings_wifi_only_title">Nur über WLAN</string>
+    <string name="settings_wifi_only_subtitle">Mobile Daten bei Hintergrundprüfungen sparen</string>
+    <string name="settings_check_notifications">Benachrichtigungsberechtigung prüfen</string>
+    <string name="settings_section_appearance">Darstellung &amp; Verhalten</string>
+    <string name="settings_theme">Design</string>
+    <string name="settings_dynamic_color_title">Material You dynamische Farben</string>
+    <string name="settings_dynamic_color_subtitle">Farbpalette an das Hintergrundbild anpassen (Android 12+)</string>
+    <string name="settings_system_apps_title">System-Apps anzeigen</string>
+    <string name="settings_system_apps_subtitle">Vorinstallierte System-Apps in die Suche einbeziehen</string>
+    <string name="settings_prerelease_title">Beta- &amp; Vorabversionen</string>
+    <string name="settings_prerelease_subtitle">Alpha-, Beta-, Canary- und RC-Updates anzeigen</string>
+    <string name="settings_section_github">GitHub &amp; eigene Repositories</string>
+    <string name="settings_github_token_desc">Optionaler GitHub-Token für ein höheres API-Limit (5.000 statt 60 Anfragen/Std.).</string>
+    <string name="settings_github_token_label">GitHub Personal Access Token</string>
+    <string name="settings_save_token">Token speichern</string>
+    <string name="settings_tracked_repos">Verknüpfte eigene Repositories</string>
+    <string name="settings_remove">Entfernen</string>
+    <string name="settings_section_backup">Sicherung &amp; Wartung</string>
+    <string name="settings_export_backup">Einstellungen exportieren (JSON)</string>
+    <string name="settings_import_backup">Einstellungen importieren (JSON)</string>
+    <string name="settings_clear_ignored_versions">Ignorierte Versionen zurücksetzen (%1$d)</string>
+    <string name="settings_clear_cache">Index- &amp; APK-Cache leeren</string>
+    <string name="backup_export_success">Einstellungen erfolgreich exportiert</string>
+    <string name="backup_export_error">Export fehlgeschlagen</string>
+    <string name="backup_import_success">Einstellungen erfolgreich importiert</string>
+    <string name="backup_import_error">Ungültige Sicherungsdatei</string>
+
+    <!-- Permissions dialogs -->
+    <string name="perm_notification_title">Benachrichtigungsberechtigung</string>
+    <string name="perm_notification_body">Erlaube Benachrichtigungen, damit UpDroid dich über gefundene App-Updates informieren kann.</string>
+    <string name="perm_install_title">Installationsberechtigung erforderlich</string>
+    <string name="perm_install_body">Um APK-Updates zu installieren, erlaube UpDroid bitte die Installation unbekannter Apps in den Einstellungen.</string>
+    <string name="perm_open_settings">Einstellungen öffnen</string>
+
+    <!-- Sources -->
+    <string name="source_desc_fdroid">Offizielles Open-Source-Android-Repository (index-v2)</string>
+    <string name="source_desc_izzy">Community-F-Droid-Repository mit schnellen Updates</string>
+    <string name="source_desc_github">GitHub Releases API für Open-Source-Apps</string>
+    <string name="source_desc_gitlab">GitLab Releases API für Open-Source-Apps</string>
+    <string name="source_desc_aptoide">Öffentlicher Aptoide WebServices-Katalog</string>
+    <string name="source_desc_apkpure">Großer Android-App-Katalog (APK / XAPK)</string>
+    <string name="source_desc_apkmirror">Katalog verifizierter Android-Releases</string>
+
+    <!-- Enums -->
+    <string name="theme_system">System</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="interval_off">Aus</string>
+    <string name="interval_6h">Alle 6 Std.</string>
+    <string name="interval_12h">Alle 12 Std.</string>
+    <string name="interval_24h">Täglich</string>
+</resources>
