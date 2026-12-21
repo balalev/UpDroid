@@ -47,7 +47,7 @@ class UpDroidViewModel(
             initialValue = UserSettings()
         )
 
-    private val _scanSnapshot = MutableStateFlow(ScanSnapshot())
+    private val _scanSnapshot = MutableStateFlow(ScanSnapshot(isScanning = true))
     val scanSnapshot: StateFlow<ScanSnapshot> = _scanSnapshot.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledApp>>(emptyList())
@@ -163,6 +163,7 @@ class UpDroidViewModel(
             _searchSnapshot.value = SearchSnapshot()
             return
         }
+        _searchSnapshot.update { it.copy(isSearching = true) }
         searchJob = viewModelScope.launch {
             if (debounced) delay(400L)
             val currentSettings = container.preferencesRepository.settingsFlow.first()

@@ -36,7 +36,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -235,14 +234,23 @@ fun SettingsScreen(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             for (interval in BackgroundInterval.entries) {
-                                FilterChip(
-                                    selected = settings.backgroundInterval == interval,
-                                    onClick = { onBackgroundIntervalChange(interval) },
-                                    label = { Text(stringResource(interval.labelRes())) }
-                                )
+                                ToggleButton(
+                                    checked = settings.backgroundInterval == interval,
+                                    onCheckedChange = { if (it) onBackgroundIntervalChange(interval) },
+                                    colors = ToggleButtonDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(interval.labelRes()),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(8.dp))

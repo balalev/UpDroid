@@ -440,16 +440,21 @@ private fun UpDroidAppContent(
                     )
                 }
                 entry<SearchRoute> {
+                    val installedPackageNames = remember(installedApps) {
+                        installedApps.mapTo(HashSet()) { it.packageName }
+                    }
                     SearchScreen(
                         query = searchQuery,
                         selectedSources = searchSources,
                         searchSnapshot = searchSnapshot,
                         installStates = installStates,
+                        installedPackages = installedPackageNames,
                         extraBottomPadding = extraBottomPadding,
                         onQueryChange = viewModel::onSearchQueryChange,
                         onSearchSubmit = viewModel::executeSearchNow,
                         onToggleSource = viewModel::toggleSearchSource,
                         onInstallClick = { result -> viewModel.downloadAndInstall(result) },
+                        onOpenApp = onOpenApp,
                         onCancelDownload = viewModel::cancelDownload
                     )
                 }

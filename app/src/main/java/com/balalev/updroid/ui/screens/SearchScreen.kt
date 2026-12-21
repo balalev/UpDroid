@@ -36,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +47,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,16 +79,34 @@ fun SearchScreen(
     selectedSources: Set<SourceId>,
     searchSnapshot: SearchSnapshot,
     installStates: Map<String, InstallTaskState>,
+    installedPackages: Set<String> = emptySet(),
     extraBottomPadding: Dp = 0.dp,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onToggleSource: (SourceId) -> Unit,
     onInstallClick: (SearchResult) -> Unit,
+    onOpenApp: (String) -> Unit = {},
     onCancelDownload: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    var userScrolledAway by remember(query) { mutableStateOf(false) }
+
+    LaunchedEffect(gridState.isScrollInProgress, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
+        if (gridState.isScrollInProgress) {
+            userScrolledAway = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+        } else if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+            userScrolledAway = false
+        }
+    }
+
+    val topResultKey = searchSnapshot.results.firstOrNull()?.let { "${it.sourceId.name}:${it.packageName}" }
+    LaunchedEffect(topResultKey) {
+        if (topResultKey != null && !userScrolledAway && !gridState.isScrollInProgress) {
+            gridState.scrollToItem(0)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -183,10 +207,14 @@ fun SearchScreen(
                     contentType = { "search_result" }
                 ) { result ->
                     val state = installStates[result.packageName] ?: InstallTaskState.Idle
+                    val isInstalled = result.packageName in installedPackages ||
+                        state is InstallTaskState.Success
                     SearchResultCard(
                         result = result,
                         installState = state,
+                        isInstalled = isInstalled,
                         onInstallClick = { onInstallClick(result) },
+                        onOpenApp = { onOpenApp(result.packageName) },
                         onCancelDownload = { onCancelDownload(result.packageName) }
                     )
                 }
@@ -200,7 +228,9 @@ fun SearchScreen(
 private fun SearchResultCard(
     result: SearchResult,
     installState: InstallTaskState,
+    isInstalled: Boolean,
     onInstallClick: () -> Unit,
+    onOpenApp: () -> Unit,
     onCancelDownload: () -> Unit
 ) {
     Card(
@@ -263,7 +293,10 @@ private fun SearchResultCard(
                 }
             }
 
-            AnimatedVisibility(visible = installState !is InstallTaskState.Idle) {
+            AnimatedVisibility(
+                visible = installState !is InstallTaskState.Idle &&
+                    installState !is InstallTaskState.Success
+            ) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
                     when (installState) {
                         is InstallTaskState.Downloading -> {
@@ -303,11 +336,6 @@ private fun SearchResultCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )
-                        InstallTaskState.Success -> Text(
-                            text = stringResource(R.string.state_installed),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                         else -> Unit
                     }
                 }
@@ -320,24 +348,40 @@ private fun SearchResultCard(
             ) {
                 val isBusy = installState is InstallTaskState.Downloading ||
                     installState is InstallTaskState.Installing
-                val isDirect = !result.downloadUrl.isNullOrBlank()
-                Button(
-                    onClick = onInstallClick,
-                    enabled = !isBusy,
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isDirect) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            if (isDirect) R.string.action_install else R.string.action_open
+                if (isInstalled && !isBusy) {
+                    FilledTonalButton(
+                        onClick = onOpenApp,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
-                    )
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.action_open))
+                    }
+                } else {
+                    val isDirect = !result.downloadUrl.isNullOrBlank()
+                    Button(
+                        onClick = onInstallClick,
+                        enabled = !isBusy,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDirect) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (isDirect) R.string.action_install else R.string.action_open
+                            )
+                        )
+                    }
                 }
             }
         }

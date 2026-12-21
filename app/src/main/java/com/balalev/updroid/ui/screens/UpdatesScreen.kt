@@ -62,6 +62,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +107,22 @@ fun UpdatesScreen(
     val gridState = rememberLazyGridState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var changelogUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var userScrolledAway by remember { mutableStateOf(false) }
+
+    LaunchedEffect(gridState.isScrollInProgress, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
+        if (gridState.isScrollInProgress) {
+            userScrolledAway = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+        } else if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+            userScrolledAway = false
+        }
+    }
+
+    val topUpdateKey = scanSnapshot.updates.firstOrNull()?.packageName
+    LaunchedEffect(topUpdateKey) {
+        if (topUpdateKey != null && !userScrolledAway && !gridState.isScrollInProgress) {
+            gridState.scrollToItem(0)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -168,15 +185,34 @@ fun UpdatesScreen(
             SourceStatusStrip(statuses = scanSnapshot.sourceStatuses)
         }
 
+        AnimatedVisibility(visible = scanSnapshot.isScanning && scanSnapshot.updates.isNotEmpty()) {
+            LinearWavyProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+            )
+        }
+
         val pullRefreshState = rememberPullToRefreshState()
+        var isUserPullRefreshing by remember { mutableStateOf(false) }
+        LaunchedEffect(scanSnapshot.isScanning) {
+            if (!scanSnapshot.isScanning) {
+                isUserPullRefreshing = false
+            }
+        }
+        val showPullIndicator = isUserPullRefreshing && scanSnapshot.isScanning
+
         PullToRefreshBox(
-            isRefreshing = scanSnapshot.isScanning,
-            onRefresh = { onRefresh(true) },
+            isRefreshing = showPullIndicator,
+            onRefresh = {
+                isUserPullRefreshing = true
+                onRefresh(true)
+            },
             state = pullRefreshState,
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullRefreshState,
-                    isRefreshing = scanSnapshot.isScanning,
+                    isRefreshing = showPullIndicator,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
             },
