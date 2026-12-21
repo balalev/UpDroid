@@ -25,6 +25,7 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 - **Adaptive Phone, Landscape, Tablet & Desktop Layouts** — Floating pill dock on compact phones, left-side `NavigationRail` on tablets & landscape phones, adaptive grids, launcher **App Shortcuts**, and keyboard shortcuts (`Ctrl+R` refresh, `Ctrl+F` search).
 - **Modern PackageInstaller + Shizuku Auto-Updates** — Installs single `.apk` and split `.apks`/`.xapk` bundles (remote or local files), saves/exports APKs (split apps as `.apks`) to `Downloads/UpDroid/`, and supports optional rootless **Shizuku** silent installation + automatic background updates while charging on Wi-Fi.
 - **Strict Signature & Version Verification** — Matches SHA-1 / SHA-256 signing certificates before offering or installing updates, blocks downgrades and multi-ABI version loops, and filters pre-releases by default.
+- **Grouped Search** — One card per app with a source picker, and a warning that names the uploader of third-party Aptoide packages.
 - **Update History, Recent Searches & Backup** — Chronological install history, quick recent search chips, live cache size indicator, and full JSON Backup Export/Import via SAF.
 - **4 Languages with In-App Switcher** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português) selectable directly in Settings (Android 13+ `LocaleManager`).
 
@@ -46,15 +47,15 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 
 ### Light Mode
 
-| Updates | Search | Apps | Settings |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/light_updates.png" alt="Updates Light" width="200" /> | <img src="docs/screenshots/light_search.png" alt="Search Light" width="200" /> | <img src="docs/screenshots/light_apps.png" alt="Apps Light" width="200" /> | <img src="docs/screenshots/light_settings.png" alt="Settings Light" width="200" /> |
+| Updates | Search | Apps | Settings | Update sources |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/light_updates.png" alt="Updates Light" width="160" /> | <img src="docs/screenshots/light_search.png" alt="Search Light" width="160" /> | <img src="docs/screenshots/light_apps.png" alt="Apps Light" width="160" /> | <img src="docs/screenshots/light_settings.png" alt="Settings Light" width="160" /> | <img src="docs/screenshots/light_sources.png" alt="Update sources Light" width="160" /> |
 
 ### Dark Mode
 
-| Updates | Apps | App Details | Settings |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/dark_updates.png" alt="Updates Dark" width="200" /> | <img src="docs/screenshots/dark_apps.png" alt="Apps Dark" width="200" /> | <img src="docs/screenshots/dark_details.png" alt="App Details Dark" width="200" /> | <img src="docs/screenshots/dark_settings.png" alt="Settings Dark" width="200" /> |
+| Updates | Search | App details | Settings | Update sources |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/dark_updates.png" alt="Updates Dark" width="160" /> | <img src="docs/screenshots/dark_search.png" alt="Search Dark" width="160" /> | <img src="docs/screenshots/dark_details.png" alt="App details Dark" width="160" /> | <img src="docs/screenshots/dark_settings.png" alt="Settings Dark" width="160" /> | <img src="docs/screenshots/dark_sources.png" alt="Update sources Dark" width="160" /> |
 
 ## Installation
 
