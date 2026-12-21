@@ -47,13 +47,13 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 
 | Updates | Search | Apps | Settings |
 | :---: | :---: | :---: | :---: |
-| ![Updates Light](docs/screenshots/light_updates.png) | ![Search Light](docs/screenshots/light_search.png) | ![Apps Light](docs/screenshots/light_apps.png) | ![Settings Light](docs/screenshots/light_settings.png) |
+| <img src="docs/screenshots/light_updates.png" alt="Updates Light" width="200" /> | <img src="docs/screenshots/light_search.png" alt="Search Light" width="200" /> | <img src="docs/screenshots/light_apps.png" alt="Apps Light" width="200" /> | <img src="docs/screenshots/light_settings.png" alt="Settings Light" width="200" /> |
 
 ### Dark Mode
 
 | Updates | Apps | App Details | Settings |
 | :---: | :---: | :---: | :---: |
-| ![Updates Dark](docs/screenshots/dark_updates.png) | ![Apps Dark](docs/screenshots/dark_apps.png) | ![App Details Dark](docs/screenshots/dark_details.png) | ![Settings Dark](docs/screenshots/dark_settings.png) |
+| <img src="docs/screenshots/dark_updates.png" alt="Updates Dark" width="200" /> | <img src="docs/screenshots/dark_apps.png" alt="Apps Dark" width="200" /> | <img src="docs/screenshots/dark_details.png" alt="App Details Dark" width="200" /> | <img src="docs/screenshots/dark_settings.png" alt="Settings Dark" width="200" /> |
 
 ## Installation
 
