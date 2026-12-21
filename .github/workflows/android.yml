@@ -46,23 +46,34 @@ jobs:
           UPDROID_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew assembleDebug assembleRelease
 
+      - name: Prepare named Release APK
+        run: |
+          mkdir -p release-assets
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            APK_NAME="UpDroid-${TAG_NAME}.apk"
+          else
+            APK_NAME="UpDroid-release.apk"
+          fi
+          SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$SRC_APK" "release-assets/${APK_NAME}"
+          ls -lh release-assets/
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UpDroid-release-apk
+          path: release-assets/*.apk
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: UpDroid-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Upload Release APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: UpDroid-release-apk
-          path: app/build/outputs/apk/release/*.apk
-
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/debug/*.apk
+          files: release-assets/*.apk
