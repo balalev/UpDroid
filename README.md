@@ -39,7 +39,7 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 | **GitLab Releases** | ✅ | ✅ | ✅ | Built-in catalog + custom project linking |
 | **Aptoide** | ✅ | ✅ | ✅ | Public WebServices v7 API |
 | **APKPure** | ✅ | ✅ | ✅ | Strict package validation + browser fallback |
-| **APKMirror** | ✅ | ✅ | 🌐 | Verified catalog with browser release link |
+| **APKMirror** | ✅ | ✅ | 🌐 Browser | Verified catalog (opens release page in browser) |
 
 ## Screenshots
 
