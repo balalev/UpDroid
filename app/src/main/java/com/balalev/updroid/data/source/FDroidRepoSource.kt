@@ -45,7 +45,13 @@ class FDroidRepoSource(
             val pkg = index.packages[app.packageName] ?: continue
             val allowPreRelease = context.includePreReleases ||
                 VersionComparator.isPreRelease(app.versionName, app.name)
-            val bestVersion = selectBestVersion(pkg, context.deviceAbis, context.sdkInt, allowPreRelease) ?: continue
+            val bestVersion = selectBestVersion(
+                pkg = pkg,
+                deviceAbis = context.deviceAbis,
+                sdkInt = context.sdkInt,
+                allowPreRelease = allowPreRelease,
+                requiredSignersSha256 = app.signingSha256
+            ) ?: continue
             val remoteCode = bestVersion.manifest.versionCode
             val remoteName = bestVersion.manifest.versionName
 
@@ -128,7 +134,8 @@ class FDroidRepoSource(
         pkg: FDroidPackage,
         deviceAbis: List<String>,
         sdkInt: Int,
-        allowPreRelease: Boolean = true
+        allowPreRelease: Boolean = true,
+        requiredSignersSha256: Set<String> = emptySet()
     ): FDroidVersion? {
         return pkg.versions.values
             .filter { version ->
@@ -136,7 +143,12 @@ class FDroidRepoSource(
                 val abis = version.manifest.nativecode
                 val abiCompatible = abis.isEmpty() || abis.any { it in deviceAbis }
                 val releaseAllowed = allowPreRelease || !VersionComparator.isPreRelease(version.manifest.versionName)
-                minSdk <= sdkInt && abiCompatible && releaseAllowed
+                val remoteSigners = version.manifest.signer?.sha256.orEmpty()
+                    .map { it.replace(":", "").uppercase() }
+                val signerMatches = requiredSignersSha256.isEmpty() ||
+                    remoteSigners.isEmpty() ||
+                    remoteSigners.any { it in requiredSignersSha256 }
+                minSdk <= sdkInt && abiCompatible && releaseAllowed && signerMatches
             }
             .maxByOrNull { it.manifest.versionCode }
     }
@@ -272,7 +284,13 @@ private data class FDroidManifest(
     val versionName: String = "",
     val versionCode: Long = 0L,
     val usesSdk: FDroidUsesSdk? = null,
-    val nativecode: List<String> = emptyList()
+    val nativecode: List<String> = emptyList(),
+    val signer: FDroidSigner? = null
+)
+
+@Serializable
+private data class FDroidSigner(
+    val sha256: List<String> = emptyList()
 )
 
 @Serializable

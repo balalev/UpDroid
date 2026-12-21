@@ -10,8 +10,15 @@ import org.junit.Test
 class UpDroidCoreTest {
 
     @Test
-    fun versionComparator_prefersVersionCodeWhenAvailable() {
-        assertTrue(VersionComparator.isNewer(100, "1.0.0", 101, "1.0.0"))
+    fun versionComparator_rejectsSameVersionAndDowngrades() {
+        // Same versionName with higher versionCode (multi-ABI) must be rejected
+        assertFalse(VersionComparator.isNewer(100, "591.1.0.72.94", 101, "591.1.0.72.94"))
+        // Downgrade versionName even with higher versionCode must be rejected
+        assertFalse(VersionComparator.isNewer(100, "3.7.2", 200, "1.9.9"))
+        assertFalse(VersionComparator.isNewer(100, "12.53.0-prod.01", 200, "12.43.0-prod.01"))
+        assertFalse(VersionComparator.isNewer(100, "5.2649.1", 200, "5.2632.1"))
+        // Legitimate upgrade with both higher versionCode and versionName succeeds
+        assertTrue(VersionComparator.isNewer(100, "6.2.2", 101, "6.2.3"))
         assertFalse(VersionComparator.isNewer(101, "1.0.0", 100, "2.0.0"))
     }
 

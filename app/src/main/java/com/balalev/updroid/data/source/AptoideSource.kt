@@ -88,9 +88,21 @@ class AptoideSource(
 
         val file = meta.file ?: return null
 
-        // Skip flagged/critical APKs
-        if (file.malware?.rank.equals("CRITICAL", ignoreCase = true)) {
+        // Only accept TRUSTED APKs on Aptoide to block spam/modded uploads (e.g. fake 899.9999.999)
+        if (!file.malware?.rank.equals("TRUSTED", ignoreCase = true)) {
             return null
+        }
+
+        // Verify signing certificate SHA-1 matches the installed app
+        if (app.signingSha1.isNotEmpty()) {
+            val remoteSha1 = file.signature?.sha1
+                ?.replace(":", "")
+                ?.uppercase()
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            if (remoteSha1 !in app.signingSha1) {
+                return null
+            }
         }
 
         // Skip beta/alpha/canary/dev builds unless pre-releases are enabled
@@ -164,12 +176,18 @@ private data class AptoideFile(
     val vername: String = "",
     val vercode: Long = 0L,
     val path: String? = null,
-    val malware: AptoideMalware? = null
+    val malware: AptoideMalware? = null,
+    val signature: AptoideSignature? = null
 )
 
 @Serializable
 private data class AptoideMalware(
     val rank: String? = null
+)
+
+@Serializable
+private data class AptoideSignature(
+    val sha1: String? = null
 )
 
 @Serializable

@@ -68,7 +68,9 @@ data class InstalledApp(
     val versionCode: Long,
     val isSystemApp: Boolean,
     val installerPackage: String?,
-    val lastUpdateTime: Long
+    val lastUpdateTime: Long,
+    val signingSha1: Set<String> = emptySet(),
+    val signingSha256: Set<String> = emptySet()
 )
 
 data class AppUpdate(

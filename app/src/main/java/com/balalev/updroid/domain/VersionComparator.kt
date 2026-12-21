@@ -18,6 +18,8 @@ object VersionComparator {
 
     /**
      * Returns true if the remote release is strictly newer than the installed version.
+     * Prevents same-version ABI loops (e.g. 591.1.0 -> 591.1.0) and version downgrades
+     * (e.g. 3.7.2 -> 1.9.9) even when a store reports a higher versionCode.
      */
     fun isNewer(
         installedVersionCode: Long,
@@ -25,11 +27,27 @@ object VersionComparator {
         remoteVersionCode: Long,
         remoteVersionName: String
     ): Boolean {
+        if (remoteVersionName.none { it.isDigit() }) return false
+
+        val normalizedInstalled = normalize(installedVersionName)
+        val normalizedRemote = normalize(remoteVersionName)
+
+        // Never offer an update to the exact same version name (common with multi-ABI versionCodes)
+        if (normalizedInstalled.isNotBlank() && normalizedInstalled.equals(normalizedRemote, ignoreCase = true)) {
+            return false
+        }
+
+        val nameComparison = compareVersionNames(remoteVersionName, installedVersionName)
+
+        // Never offer a versionName downgrade (e.g. 3.7.2 -> 1.9.9 or 12.53.0 -> 12.43.0)
+        if (nameComparison < 0) {
+            return false
+        }
+
         if (remoteVersionCode > 0L && installedVersionCode > 0L) {
             return remoteVersionCode > installedVersionCode
         }
-        if (remoteVersionName.none { it.isDigit() }) return false
-        return compareVersionNames(remoteVersionName, installedVersionName) > 0
+        return nameComparison > 0
     }
 
     /**
