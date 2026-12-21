@@ -38,7 +38,7 @@ class ApkMirrorSource(
             apps.map { app ->
                 async {
                     semaphore.withPermit {
-                        checkSingleApp(app, context)
+                        context.reporting { checkSingleApp(app, context) }
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -74,7 +74,7 @@ class ApkMirrorSource(
             results += SearchResult(
                 packageName = href.trimEnd('/').substringAfterLast('/'),
                 name = appName.ifBlank { fullTitle },
-                summary = "APKMirror",
+                summary = "",
                 versionName = version,
                 versionCode = 0L,
                 sourceId = sourceId,
@@ -158,10 +158,6 @@ class ApkMirrorSource(
             .header("User-Agent", "UpDroid/1.0 (Android)")
             .header("Accept", "text/html,application/xhtml+xml")
             .build()
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body.string()
-            }
-        }.getOrNull()
+        return httpClient.fetchPage(req)?.body
     }
 }

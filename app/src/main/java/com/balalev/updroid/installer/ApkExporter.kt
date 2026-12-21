@@ -4,10 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import com.balalev.updroid.R
+import com.balalev.updroid.ui.LocalizedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 object ApkExporter {
 
@@ -36,13 +40,13 @@ object ApkExporter {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("Could not create Downloads entry")
+            ?: throw LocalizedException(R.string.error_save_failed)
         try {
             resolver.openOutputStream(uri)?.use { out ->
                 sourceFile.inputStream().use { input ->
                     input.copyTo(out)
                 }
-            } ?: throw IOException("Could not open output stream")
+            } ?: throw LocalizedException(R.string.error_save_failed)
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -53,6 +57,17 @@ object ApkExporter {
         }
     }
 
+    fun writeBundle(base: File, splits: List<File>, target: File) {
+        ZipOutputStream(target.outputStream().buffered()).use { zip ->
+            zip.setLevel(Deflater.NO_COMPRESSION) // APKs are already compressed
+            for ((name, file) in listOf("base.apk" to base) + splits.map { it.name to it }) {
+                zip.putNextEntry(ZipEntry(name))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    }
+
     suspend fun exportInstalledAppApk(
         context: Context,
         packageName: String,
@@ -60,11 +75,23 @@ object ApkExporter {
         versionName: String
     ): String = withContext(Dispatchers.IO) {
         val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
-        val sourceFile = File(appInfo.sourceDir)
-        if (!sourceFile.exists() || !sourceFile.canRead()) {
-            throw IOException("Base APK is not readable for $packageName")
+        val base = File(appInfo.sourceDir)
+        val splits = appInfo.splitSourceDirs.orEmpty().map(::File)
+        if (!base.canRead() || splits.any { !it.canRead() }) {
+            throw LocalizedException(R.string.error_unreadable_apk)
         }
-        val fileName = buildSafeFileName(appName, versionName, isSplitArchive = false)
-        saveFileToDownloads(context, sourceFile, fileName)
+        val fileName = buildSafeFileName(appName, versionName, isSplitArchive = splits.isNotEmpty())
+        if (splits.isEmpty()) {
+            saveFileToDownloads(context, base, fileName)
+        } else {
+            // The base APK of a split app does not install without its splits.
+            val bundle = File.createTempFile("export_", ".apks", context.cacheDir)
+            try {
+                writeBundle(base, splits, bundle)
+                saveFileToDownloads(context, bundle, fileName)
+            } finally {
+                bundle.delete()
+            }
+        }
     }
 }

@@ -2,7 +2,6 @@ package com.balalev.updroid.ui.screens
 
 import android.content.pm.PackageManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,28 +16,31 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -54,9 +56,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +65,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +74,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -116,6 +116,9 @@ fun UpdatesScreen(
     onSaveApk: (AppUpdate) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onRateLimitClick: () -> Unit = {},
+    onSourceErrorClick: (SourceScanStatus) -> Unit = {},
+    isUpdatingAll: Boolean = false,
+    onCancelUpdateAll: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val packageManager = LocalContext.current.packageManager
@@ -162,6 +165,8 @@ fun UpdatesScreen(
                     )
                     val subtitle = when {
                         scanSnapshot.isScanning -> stringResource(R.string.updates_checking)
+                        scanSnapshot.updates.isEmpty() && scanSnapshot.isInconclusive ->
+                            stringResource(R.string.updates_failed_title)
                         scanSnapshot.updates.isEmpty() -> stringResource(R.string.updates_all_up_to_date)
                         scanSnapshot.updates.size == 1 -> stringResource(R.string.updates_available_single)
                         else -> stringResource(R.string.updates_available_count, scanSnapshot.updates.size)
@@ -174,7 +179,17 @@ fun UpdatesScreen(
                 }
             },
             actions = {
-                if (scanSnapshot.updates.any { !it.downloadUrl.isNullOrBlank() }) {
+                if (isUpdatingAll) {
+                    OutlinedButton(
+                        onClick = onCancelUpdateAll,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                } else if (scanSnapshot.updates.any { !it.downloadUrl.isNullOrBlank() }) {
                     FilledTonalButton(
                         onClick = onUpdateAllClick,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -217,6 +232,8 @@ fun UpdatesScreen(
                 onSourceClick = { status ->
                     if (status.error == GitHubRateLimitException.ERROR_CODE) {
                         onRateLimitClick()
+                    } else if (status.error != null && status.foundCount == 0) {
+                        onSourceErrorClick(status)
                     } else {
                         selectedSourceFilter = if (selectedSourceFilter == status.sourceId) {
                             null
@@ -278,9 +295,29 @@ fun UpdatesScreen(
                 }
             } else if (scanSnapshot.updates.isEmpty() && !scanSnapshot.isScanning) {
                 EmptyUpdatesState(
+                    failedSources = scanSnapshot.failedSources.map { it.sourceId.displayName },
+                    isInconclusive = scanSnapshot.isInconclusive,
                     onRefreshClick = { onRefresh(true) },
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (displayedUpdates.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.updates_filter_empty,
+                            selectedSourceFilter?.displayName.orEmpty()
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 310.dp),
@@ -538,6 +575,7 @@ private fun UpdateItemCard(
     val isSelfUpdate = update.packageName == UpdateEngine.SELF_PACKAGE_NAME
 
     Card(
+        onClick = onShowChangelog,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
@@ -556,7 +594,7 @@ private fun UpdateItemCard(
             }
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -565,7 +603,7 @@ private fun UpdateItemCard(
                     packageName = update.packageName,
                     packageManager = packageManager,
                     fallbackIconUrl = update.iconUrl,
-                    size = 50.dp
+                    size = 46.dp
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -590,16 +628,101 @@ private fun UpdateItemCard(
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.action_more)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_changelog)) },
+                            leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                            onClick = {
+                                menuExpanded = false
+                                onShowChangelog()
+                            }
+                        )
+                        if (!update.downloadUrl.isNullOrBlank()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_save_apk)) },
+                                leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSaveApk()
+                                }
+                            )
+                        }
+                        if (!update.externalPageUrl.isNullOrBlank()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_open_browser)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenBrowser()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_ignore_version)) },
+                            leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
+                            onClick = {
+                                menuExpanded = false
+                                onIgnoreVersion()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_ignore_app)) },
+                            leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
+                            onClick = {
+                                menuExpanded = false
+                                onIgnoreApp()
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
                     VersionTransitionPill(
                         currentVersion = update.currentVersionName,
                         newVersion = update.newVersionName
                     )
                 }
+                val isBusy = installState is InstallTaskState.Downloading ||
+                    installState is InstallTaskState.Installing
+                val isDirect = !update.downloadUrl.isNullOrBlank()
+                Button(
+                    onClick = onInstallClick,
+                    enabled = !isBusy,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isDirect) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (isDirect) R.string.action_update else R.string.action_open))
+                }
             }
 
             AnimatedVisibility(visible = installState !is InstallTaskState.Idle) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
+                Column(modifier = Modifier.padding(top = 8.dp, end = 8.dp)) {
                     when (installState) {
                         is InstallTaskState.Downloading -> {
                             Row(
@@ -677,138 +800,51 @@ private fun UpdateItemCard(
                     }
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val isBusy = installState is InstallTaskState.Downloading ||
-                    installState is InstallTaskState.Installing
-                val isDirect = !update.downloadUrl.isNullOrBlank()
-                val rotation by animateFloatAsState(
-                    targetValue = if (menuExpanded) 180f else 0f,
-                    label = "split_arrow"
-                )
-
-                Box {
-                    SplitButtonLayout(
-                        leadingButton = {
-                            SplitButtonDefaults.LeadingButton(
-                                onClick = onInstallClick,
-                                enabled = !isBusy
-                            ) {
-                                Icon(
-                                    imageVector = if (isDirect) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize)
-                                )
-                                Spacer(Modifier.size(6.dp))
-                                Text(
-                                    text = stringResource(
-                                        if (isDirect) R.string.action_update else R.string.action_open
-                                    )
-                                )
-                            }
-                        },
-                        trailingButton = {
-                            SplitButtonDefaults.TrailingButton(
-                                checked = menuExpanded,
-                                onCheckedChange = { menuExpanded = it }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.action_more),
-                                    modifier = Modifier
-                                        .size(SplitButtonDefaults.TrailingIconSize)
-                                        .graphicsLayer { rotationZ = rotation }
-                                )
-                            }
-                        }
-                    )
-
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_changelog)) },
-                            leadingIcon = { Icon(Icons.Rounded.Description, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onShowChangelog()
-                            }
-                        )
-                        if (!update.downloadUrl.isNullOrBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_save_apk)) },
-                                leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onSaveApk()
-                                }
-                            )
-                        }
-                        if (!update.externalPageUrl.isNullOrBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_open_browser)) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenBrowser()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_ignore_version)) },
-                            leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onIgnoreVersion()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_ignore_app)) },
-                            leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onIgnoreApp()
-                            }
-                        )
-                    }
-                }
-            }
         }
     }
 }
 
 @Composable
 private fun EmptyUpdatesState(
+    failedSources: List<String>,
+    isInconclusive: Boolean,
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = modifier.padding(32.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState()) // lets pull-to-refresh work here too
+            .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = Icons.Rounded.CheckCircle,
+                imageVector = if (isInconclusive) Icons.Rounded.CloudOff else Icons.Rounded.CheckCircle,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (isInconclusive) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.size(64.dp)
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.updates_empty_title),
+                text = stringResource(
+                    if (isInconclusive) R.string.updates_failed_title else R.string.updates_empty_title
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.updates_empty_subtitle),
+                text = when {
+                    isInconclusive -> stringResource(R.string.updates_failed_subtitle, failedSources.joinToString())
+                    failedSources.isNotEmpty() ->
+                        stringResource(R.string.updates_partial, failedSources.joinToString())
+                    else -> stringResource(R.string.updates_empty_subtitle)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

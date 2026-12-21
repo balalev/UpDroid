@@ -458,6 +458,16 @@ class RefreshWidgetAction : ActionCallback {
 }
 
 object UpDroidWidgetUpdater {
+    /** Ends the refreshing state without touching the last known result. */
+    suspend fun stopRefreshing(context: Context) {
+        runCatching {
+            for (glanceId in GlanceAppWidgetManager(context).getGlanceIds(UpDroidWidget::class.java)) {
+                updateAppWidgetState(context, glanceId) { it[UpDroidWidget.KEY_IS_REFRESHING] = false }
+                UpDroidWidget().update(context, glanceId)
+            }
+        }
+    }
+
     suspend fun pushUpdates(context: Context, updates: List<AppUpdate>) {
         val manager = GlanceAppWidgetManager(context)
         val glanceIds = runCatching {

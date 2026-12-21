@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.balalev.updroid.MainActivity
+import com.balalev.updroid.R
 import com.balalev.updroid.domain.model.AppUpdate
 
 object NotificationHelper {
@@ -24,10 +25,10 @@ object NotificationHelper {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_UPDATES,
-            "Alkalmazásfrissítések",
+            context.getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Értesítések az elérhető alkalmazásfrissítésekről"
+            description = context.getString(R.string.notif_channel_desc)
         }
         manager.createNotificationChannel(channel)
     }
@@ -55,18 +56,22 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (updates.size == 1) {
-            "1 új frissítés érhető el"
-        } else {
-            "${updates.size} új frissítés érhető el"
-        }
+        val title = context.resources.getQuantityString(
+            R.plurals.notif_updates_title,
+            updates.size,
+            updates.size
+        )
 
         val summaryNames = updates.take(5).joinToString(", ") { it.appName }
         val extraCount = (updates.size - 5).coerceAtLeast(0)
-        val contentText = if (extraCount > 0) "$summaryNames és még $extraCount" else summaryNames
+        val contentText = if (extraCount > 0) {
+            context.getString(R.string.notif_and_more, summaryNames, extraCount)
+        } else {
+            summaryNames
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
@@ -106,13 +111,13 @@ object NotificationHelper {
         )
 
         val title = context.getString(
-            com.balalev.updroid.R.string.notif_auto_updated_title,
+            R.string.notif_auto_updated_title,
             updated.size
         )
         val summaryNames = updated.take(5).joinToString(", ") { "${it.appName} (${it.newVersionName})" }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(summaryNames)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summaryNames))

@@ -46,4 +46,13 @@ class TopLevelBackStackTest {
         assertEquals("updates", stack.topLevelKey)
         assertEquals(listOf("search", "updates"), stack.backStack.toList())
     }
+
+    @Test
+    fun reselectingCurrentTabReturnsToItsFirstScreen() {
+        val stack = TopLevelBackStack("updates")
+        stack.addTopLevel("settings")
+        stack.add("settings_page")
+        stack.addTopLevel("settings")
+        assertEquals(listOf("updates", "settings"), stack.backStack.toList())
+    }
 }

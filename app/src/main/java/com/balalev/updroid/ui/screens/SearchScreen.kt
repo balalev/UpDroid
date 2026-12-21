@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.balalev.updroid.R
+import com.balalev.updroid.domain.SearchGrouping
 import com.balalev.updroid.domain.SearchSnapshot
 import com.balalev.updroid.domain.VersionComparator
 import com.balalev.updroid.domain.model.InstallTaskState
@@ -122,6 +125,7 @@ fun SearchScreen(
     installStates: Map<String, InstallTaskState>,
     installedAppsByPackage: Map<String, InstalledApp> = emptyMap(),
     recentSearches: List<String> = emptyList(),
+    sourcePriority: List<SourceId> = SourceId.entries,
     extraBottomPadding: Dp = 0.dp,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
@@ -145,7 +149,10 @@ fun SearchScreen(
         }
     }
 
-    val topResultKey = searchSnapshot.results.firstOrNull()?.let { "${it.sourceId.name}:${it.packageName}" }
+    val groups = remember(searchSnapshot.results, sourcePriority) {
+        SearchGrouping.group(searchSnapshot.results, sourcePriority)
+    }
+    val topResultKey = groups.firstOrNull()?.packageName
     LaunchedEffect(topResultKey) {
         if (topResultKey != null && !userScrolledAway && !gridState.isScrollInProgress) {
             gridState.scrollToItem(0)
@@ -265,12 +272,26 @@ fun SearchScreen(
                     .padding(32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = stringResource(R.string.search_no_results, query),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = stringResource(R.string.search_no_results, query),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (searchSnapshot.failedSources.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.updates_partial,
+                                searchSnapshot.failedSources.joinToString { it.displayName }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -287,10 +308,14 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(
-                    items = searchSnapshot.results,
-                    key = { "${it.sourceId.name}:${it.packageName}" },
+                    items = groups,
+                    key = { it.packageName },
                     contentType = { "search_result" }
-                ) { result ->
+                ) { group ->
+                    var selectedSource by rememberSaveable(group.packageName) {
+                        mutableStateOf<SourceId?>(null)
+                    }
+                    val result = group.offers.firstOrNull { it.sourceId == selectedSource } ?: group.offers.first()
                     val state = installStates[result.packageName] ?: InstallTaskState.Idle
                     val cardAction = SearchActionResolver.resolve(
                         result = result,
@@ -299,6 +324,8 @@ fun SearchScreen(
                     )
                     SearchResultCard(
                         result = result,
+                        offers = group.offers,
+                        onSelectSource = { selectedSource = it },
                         installState = state,
                         cardAction = cardAction,
                         onInstallClick = { onInstallClick(result) },
@@ -311,10 +338,12 @@ fun SearchScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SearchResultCard(
     result: SearchResult,
+    offers: List<SearchResult>,
+    onSelectSource: (SourceId) -> Unit,
     installState: InstallTaskState,
     cardAction: SearchCardAction,
     onInstallClick: () -> Unit,
@@ -378,6 +407,40 @@ private fun SearchResultCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+
+            if (offers.size > 1) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (offer in offers) {
+                        FilterChip(
+                            selected = offer.sourceId == result.sourceId,
+                            onClick = { onSelectSource(offer.sourceId) },
+                            label = { Text(offer.sourceId.displayName) }
+                        )
+                    }
+                }
+            }
+            if (result.uploader != null) {
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.search_uploader, result.uploader),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
 

@@ -25,7 +25,11 @@ class TopLevelBackStack<T : Any>(startKey: T) {
         backStack.addAll(topLevelStacks.values.flatten())
     }
 
+    /** Switches to a tab. Selecting the current tab again returns to its first screen. */
     fun addTopLevel(key: T) {
+        if (key == topLevelKey) {
+            topLevelStacks[key]?.let { it.removeRange(1, it.size) }
+        }
         if (topLevelStacks[key] == null) {
             topLevelStacks[key] = mutableStateListOf(key)
         } else {

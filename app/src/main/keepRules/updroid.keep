@@ -1,0 +1,5 @@
+# Glance creates ActionCallback classes by reflection. Its own rule keeps only the class name,
+# so without the constructor the widget's refresh button does nothing in release builds.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    void <init>();
+}

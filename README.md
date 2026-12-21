@@ -19,11 +19,11 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 
 ## Highlights
 
-- **Parallel Streaming Update Engine** — Queries all enabled sources concurrently with local `index-v2.json` + HTTP ETag caching, clickable source filter chips, customizable source priority, per-app pinned sources, GitHub rate-limit alerts, and self-updates pinned to the top.
+- **Parallel Streaming Update Engine** — Queries all enabled sources concurrently with local `index-v2.json` + HTTP ETag caching, clear reporting of sources that could not be checked, clickable source filter chips, drag-and-drop source priority, per-app pinned sources, GitHub rate-limit alerts, and self-updates pinned to the top.
 - **Custom F-Droid Repositories** — Add third-party F-Droid repos manually or via 1-click presets (**microG**, **Guardian Project**, **Molly**, **Cromite**, **Bitwarden**).
-- **Material 3 Expressive UI & Glance Widget** — Built on `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation, `SplitButtonLayout`, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, Markdown-formatted changelogs, and a resizable **Jetpack Glance Material You** home screen widget (2×1 pill to 3×3+ update list).
+- **Material 3 Expressive UI & Glance Widget** — Built on `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, Markdown-formatted changelogs, and a resizable **Jetpack Glance Material You** home screen widget (2×1 pill to 3×3+ update list).
 - **Adaptive Phone, Landscape, Tablet & Desktop Layouts** — Floating pill dock on compact phones, left-side `NavigationRail` on tablets & landscape phones, adaptive grids, launcher **App Shortcuts**, and keyboard shortcuts (`Ctrl+R` refresh, `Ctrl+F` search).
-- **Modern PackageInstaller + Shizuku Auto-Updates** — Installs single `.apk` and split `.apks`/`.xapk` bundles (remote or local files), saves/exports APKs to `Downloads/UpDroid/`, and supports optional rootless **Shizuku** silent installation + automatic background updates while charging on Wi-Fi.
+- **Modern PackageInstaller + Shizuku Auto-Updates** — Installs single `.apk` and split `.apks`/`.xapk` bundles (remote or local files), saves/exports APKs (split apps as `.apks`) to `Downloads/UpDroid/`, and supports optional rootless **Shizuku** silent installation + automatic background updates while charging on Wi-Fi.
 - **Strict Signature & Version Verification** — Matches SHA-1 / SHA-256 signing certificates before offering or installing updates, blocks downgrades and multi-ABI version loops, and filters pre-releases by default.
 - **Update History, Recent Searches & Backup** — Chronological install history, quick recent search chips, live cache size indicator, and full JSON Backup Export/Import via SAF.
 - **4 Languages with In-App Switcher** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português) selectable directly in Settings (Android 13+ `LocaleManager`).
@@ -39,6 +39,8 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 | **Aptoide** | ✅ | ✅ | ✅ | Public WebServices v7 API |
 | **APKPure** | ✅ | ✅ | ✅ | Strict package validation + browser fallback |
 | **APKMirror** | ✅ | ✅ | 🌐 Browser | Verified catalog (opens release page in browser) |
+
+> **Privacy:** Aptoide, APKPure and APKMirror are queried once per installed app, so they learn the package names being checked. APKPure and APKMirror are off by default on new installs; every source can be switched in **Settings → Update sources**.
 
 ## Screenshots
 

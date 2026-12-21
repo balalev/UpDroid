@@ -42,7 +42,7 @@ class GitLabSource(
             matched.map { (app, projectPath) ->
                 async {
                     semaphore.withPermit {
-                        checkSingleProject(app, projectPath, context)
+                        context.reporting { checkSingleProject(app, projectPath, context) }
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -63,15 +63,18 @@ class GitLabSource(
             json.decodeFromString<List<GitLabProject>>(body)
         }.getOrDefault(emptyList())
 
+        val packageByProject = buildRepoMap(context).entries.associate { (pkg, path) -> path.lowercase() to pkg }
         val semaphore = Semaphore(4)
         coroutineScope {
             projects.take(6).map { project ->
                 async {
                     semaphore.withPermit {
-                        val release = fetchLatestRelease(project.pathWithNamespace) ?: return@withPermit null
+                        val release = context.reporting { fetchLatestRelease(project.pathWithNamespace) }
+                            ?: return@withPermit null
                         val bestApk = selectReleaseApk(release, context.deviceAbis) ?: return@withPermit null
                         SearchResult(
-                            packageName = project.pathWithNamespace,
+                            packageName = packageByProject[project.pathWithNamespace.lowercase()]
+                                ?: project.pathWithNamespace,
                             name = project.name,
                             summary = project.description ?: project.pathWithNamespace,
                             versionName = release.tagName.removePrefix("v"),
@@ -147,11 +150,7 @@ class GitLabSource(
             .url(url)
             .header("User-Agent", "UpDroid/1.0 (Android)")
             .build()
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body.string()
-            }
-        }.getOrNull()
+        return httpClient.fetchPage(req)?.body
     }
 
     private fun buildRepoMap(context: SourceContext): Map<String, String> {

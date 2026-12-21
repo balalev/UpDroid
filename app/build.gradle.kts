@@ -42,9 +42,6 @@ android {
             }
             optimization {
                 enable = true
-                keepRules {
-                    file("proguard-rules.pro")
-                }
             }
         }
     }

@@ -5,13 +5,14 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.balalev.updroid.R
+import com.balalev.updroid.ui.LocalizedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.server.IRemoteProcess
 import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipFile
 
@@ -63,9 +64,9 @@ class ShizukuInstaller(private val context: Context) {
         packageName: String
     ) = withContext(Dispatchers.IO) {
         val binder = Shizuku.getBinder()
-            ?: throw IOException("Shizuku service is not running.")
+            ?: throw LocalizedException(R.string.error_shizuku_unavailable)
         val service = IShizukuService.Stub.asInterface(binder)
-            ?: throw IOException("Unable to bind Shizuku service.")
+            ?: throw LocalizedException(R.string.error_shizuku_unavailable)
 
         val isArchive = file.extension.equals("apks", ignoreCase = true) ||
             file.extension.equals("xapk", ignoreCase = true) ||
@@ -97,7 +98,7 @@ class ShizukuInstaller(private val context: Context) {
         }
         if (result.exitCode != 0 || !result.stdout.contains("Success", ignoreCase = true)) {
             val details = result.stderr.ifBlank { result.stdout }.trim()
-            throw IOException("Shizuku install failed: ${details.ifBlank { "exit ${result.exitCode}" }}")
+            throw LocalizedException(R.string.error_shizuku_install, details.ifBlank { "exit ${result.exitCode}" })
         }
     }
 
@@ -107,7 +108,7 @@ class ShizukuInstaller(private val context: Context) {
             arrayOf("pm", "install-create", "-r", "-i", context.packageName)
         )
         val sessionId = Regex("""\[(\d+)]""").find(createRes.stdout)?.groupValues?.getOrNull(1)
-            ?: throw IOException("Shizuku could not create install session: ${createRes.stdout} ${createRes.stderr}")
+            ?: throw LocalizedException(R.string.error_shizuku_install, "${createRes.stdout} ${createRes.stderr}".trim())
 
         try {
             var apkCount = 0
@@ -127,20 +128,23 @@ class ShizukuInstaller(private val context: Context) {
                             runShizukuProcess(service, writeCmd, stdinStream = input)
                         }
                         if (writeRes.exitCode != 0) {
-                            throw IOException("Shizuku install-write failed: ${writeRes.stderr.ifBlank { writeRes.stdout }}")
+                            throw LocalizedException(
+                                R.string.error_shizuku_install,
+                                writeRes.stderr.ifBlank { writeRes.stdout }.trim()
+                            )
                         }
                         apkCount++
                     }
                 }
             }
             if (apkCount == 0) {
-                throw IOException("Archive does not contain any installable APK files.")
+                throw LocalizedException(R.string.error_unreadable_apk)
             }
 
             val commitRes = runShizukuProcess(service, arrayOf("pm", "install-commit", sessionId))
             if (commitRes.exitCode != 0 || !commitRes.stdout.contains("Success", ignoreCase = true)) {
                 val details = commitRes.stderr.ifBlank { commitRes.stdout }.trim()
-                throw IOException("Shizuku install-commit failed: ${details.ifBlank { "exit ${commitRes.exitCode}" }}")
+                throw LocalizedException(R.string.error_shizuku_install, details.ifBlank { "exit ${commitRes.exitCode}" })
             }
         } catch (e: Exception) {
             try {

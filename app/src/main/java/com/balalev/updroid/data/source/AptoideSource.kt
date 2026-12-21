@@ -36,7 +36,7 @@ class AptoideSource(
             apps.map { app ->
                 async {
                     semaphore.withPermit {
-                        checkSingleApp(app, context)
+                        context.reporting { checkSingleApp(app, context) }
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -62,14 +62,15 @@ class AptoideSource(
             SearchResult(
                 packageName = item.packageName,
                 name = item.name,
-                summary = item.store?.name?.let { "Aptoide • $it" } ?: "Aptoide",
+                summary = "",
                 versionName = file.vername,
                 versionCode = file.vercode,
                 sourceId = sourceId,
                 downloadUrl = file.path,
                 externalPageUrl = "https://en.aptoide.com/app/${item.packageName}",
                 iconUrl = item.icon,
-                fileSizeBytes = item.size
+                fileSizeBytes = item.size,
+                uploader = item.store?.name
             )
         }
     }
@@ -137,11 +138,7 @@ class AptoideSource(
             .url(url)
             .header("User-Agent", "UpDroid/1.0 (Android)")
             .build()
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body.string()
-            }
-        }.getOrNull()
+        return httpClient.fetchPage(req)?.body
     }
 }
 

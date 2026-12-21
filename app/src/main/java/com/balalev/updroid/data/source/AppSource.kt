@@ -12,7 +12,9 @@ data class SourceContext(
     val trackedRepos: List<TrackedRepo>,
     val githubToken: String,
     val includePreReleases: Boolean = false,
-    val forceRefreshCache: Boolean = false
+    val forceRefreshCache: Boolean = false,
+    /** Called when part of a check failed, so the result must not be presented as complete. */
+    val reportFailure: (Throwable) -> Unit = {}
 )
 
 interface AppSource {

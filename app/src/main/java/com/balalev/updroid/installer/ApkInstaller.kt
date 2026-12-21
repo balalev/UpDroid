@@ -4,10 +4,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import com.balalev.updroid.R
+import com.balalev.updroid.ui.LocalizedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.util.zip.ZipFile
 
 class ApkInstaller(
@@ -22,17 +23,32 @@ class ApkInstaller(
 
     fun isShizukuReady(): Boolean = shizukuInstaller.isReady()
 
+    /**
+     * @param packageName the expected package, or "owner/repo" if the source does not know it. It also
+     * identifies the installation in [InstallEventBus].
+     */
     suspend fun installApkFile(
         file: File,
         packageName: String,
         useShizuku: Boolean = false
     ) = withContext(Dispatchers.IO) {
         if (!file.exists() || file.length() == 0L) {
-            throw IOException("Downloaded APK file is missing or empty.")
+            throw LocalizedException(R.string.error_unreadable_apk)
+        }
+
+        val actualPackage = signatureVerifier.getArchivePackageName(file)
+        if (actualPackage == null) {
+            file.delete()
+            throw LocalizedException(R.string.error_unreadable_apk)
+        }
+        val isKnownPackage = '/' !in packageName
+        if (isKnownPackage && actualPackage != packageName) {
+            file.delete()
+            throw LocalizedException(R.string.error_package_mismatch, packageName, actualPackage)
         }
 
         // Verify signing certificate before committing an update
-        when (val sigResult = signatureVerifier.verifyBeforeInstall(packageName, file)) {
+        when (val sigResult = signatureVerifier.verifyBeforeInstall(actualPackage, file)) {
             is SignatureCheckResult.Mismatch -> {
                 try {
                     file.delete()
@@ -62,9 +78,7 @@ class ApkInstaller(
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            if (packageName.contains('.')) {
-                setAppPackageName(packageName)
-            }
+            setAppPackageName(actualPackage)
         }
 
         val sessionId = packageInstaller.createSession(params)
@@ -133,7 +147,7 @@ class ApkInstaller(
             }
         }
         if (apkCount == 0) {
-            throw IOException("Archive does not contain any installable APK files.")
+            throw LocalizedException(R.string.error_unreadable_apk)
         }
     }
 }

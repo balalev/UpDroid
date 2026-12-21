@@ -17,9 +17,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import java.net.URLEncoder
 
-class GitHubRateLimitException : Exception(ERROR_CODE) {
+class GitHubRateLimitException : IOException(ERROR_CODE) {
     companion object {
         const val ERROR_CODE = "GITHUB_RATE_LIMIT"
     }
@@ -48,7 +49,7 @@ class GitHubSource(
             matchedApps.map { (app, repoPath) ->
                 async {
                     semaphore.withPermit {
-                        checkSingleRepo(app, repoPath, context)
+                        context.reporting { checkSingleRepo(app, repoPath, context) }
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -69,15 +70,19 @@ class GitHubSource(
             json.decodeFromString<GitHubSearchResponse>(responseBody)
         }.getOrNull() ?: return@withContext emptyList()
 
+        // Known repositories are reported under their real package name, so they match installed apps.
+        val packageByRepo = buildRepoMap(context).entries.associate { (pkg, repo) -> repo.lowercase() to pkg }
         val semaphore = Semaphore(4)
         coroutineScope {
             searchResponse.items.take(8).map { repo ->
                 async {
                     semaphore.withPermit {
-                        val release = fetchLatestRelease(repo.fullName, context.githubToken) ?: return@withPermit null
+                        val release = context.reporting {
+                            fetchReleases(repo.fullName, context.githubToken, includePreReleases = false).firstOrNull()
+                        } ?: return@withPermit null
                         val bestApk = selectReleaseApk(release, context.deviceAbis) ?: return@withPermit null
                         SearchResult(
-                            packageName = repo.fullName,
+                            packageName = packageByRepo[repo.fullName.lowercase()] ?: repo.fullName,
                             name = repo.name,
                             summary = repo.description ?: repo.fullName,
                             versionName = release.tagName.removePrefix("v"),
@@ -101,12 +106,14 @@ class GitHubSource(
         repoPath: String,
         context: SourceContext
     ): AppUpdate? {
-        val release = fetchLatestRelease(repoPath, context.githubToken) ?: return null
-        val bestApk = selectReleaseApk(release, context.deviceAbis) ?: return null
-        val remoteVersion = release.tagName.ifBlank { release.name ?: return null }
-
         val allowPreRelease = context.includePreReleases ||
             VersionComparator.isPreRelease(app.versionName, app.name)
+        val (release, bestApk) = fetchReleases(repoPath, context.githubToken, allowPreRelease)
+            .firstNotNullOfOrNull { release ->
+                selectReleaseApk(release, context.deviceAbis)?.let { release to it }
+            } ?: return null
+        val remoteVersion = release.tagName.ifBlank { release.name ?: return null }
+
         if (!allowPreRelease && (release.prerelease || VersionComparator.isPreRelease(remoteVersion, release.name.orEmpty()))) {
             return null
         }
@@ -133,10 +140,16 @@ class GitHubSource(
         )
     }
 
-    private fun fetchLatestRelease(repoPath: String, token: String): GitHubRelease? {
-        val url = "https://api.github.com/repos/$repoPath/releases/latest"
-        val body = executeGet(url, token) ?: return null
-        return runCatching { json.decodeFromString<GitHubRelease>(body) }.getOrNull()
+    /** Newest first. "releases/latest" never contains pre-releases, those are only in the full list. */
+    private fun fetchReleases(repoPath: String, token: String, includePreReleases: Boolean): List<GitHubRelease> {
+        val base = "https://api.github.com/repos/$repoPath/releases"
+        return if (includePreReleases) {
+            val body = executeGet("$base?per_page=10", token) ?: return emptyList()
+            runCatching { json.decodeFromString<List<GitHubRelease>>(body) }.getOrDefault(emptyList())
+        } else {
+            val body = executeGet("$base/latest", token) ?: return emptyList()
+            listOfNotNull(runCatching { json.decodeFromString<GitHubRelease>(body) }.getOrNull())
+        }
     }
 
     private fun selectReleaseApk(
@@ -161,22 +174,17 @@ class GitHubSource(
         if (token.isNotBlank()) {
             builder.header("Authorization", "Bearer $token")
         }
-        return try {
-            httpClient.newCall(builder.build()).execute().use { response ->
-                val remaining = response.header("X-RateLimit-Remaining")
-                if (response.code == 429 || (response.code == 403 && remaining == "0")) {
-                    throw GitHubRateLimitException()
-                }
-                val body = response.body.string()
-                if (response.code == 403 && body.contains("rate limit", ignoreCase = true)) {
-                    throw GitHubRateLimitException()
-                }
-                if (!response.isSuccessful) null else body
+        return httpClient.newCall(builder.build()).execute().use { response ->
+            val body = response.body.string()
+            val rateLimited = response.code == 429 || response.code == 403 &&
+                (response.header("X-RateLimit-Remaining") == "0" || body.contains("rate limit", ignoreCase = true))
+            when {
+                rateLimited -> throw GitHubRateLimitException()
+                response.isSuccessful -> body
+                response.code == 401 || response.code == 403 || response.code >= 500 ->
+                    throw SourceHttpException(response.code)
+                else -> null
             }
-        } catch (e: GitHubRateLimitException) {
-            throw e
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -213,7 +221,6 @@ class GitHubSource(
             "moe.shizuku.privileged.api" to "RikkaApps/Shizuku",
             "com.amaze.filemanager" to "TeamAmaze/AmazeFileManager",
             "me.zhanghai.android.files" to "zhanghai/MaterialFiles",
-            "org.mozilla.fennec_fdroid" to "nicotine-plus/nicotine-plus",
             "com.beemdevelopment.aegis" to "beemdevelopment/Aegis",
             "com.kunzisoft.keepass.libre" to "Kunzisoft/KeePassDX",
             "org.videolan.vlc" to "videolan/vlc-android",

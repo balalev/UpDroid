@@ -13,6 +13,7 @@ import com.balalev.updroid.domain.model.AppUpdate
 import com.balalev.updroid.domain.model.BackgroundInterval
 import com.balalev.updroid.domain.model.UpdateHistoryEntry
 import com.balalev.updroid.widget.UpDroidWidgetUpdater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import java.util.concurrent.TimeUnit
@@ -33,6 +34,11 @@ class UpdateCheckWorker(
                 .last()
 
             val updates = finalSnapshot.updates
+            if (updates.isEmpty() && finalSnapshot.isInconclusive) {
+                // Nothing was really checked: keep the previous widget content instead of "up to date".
+                UpDroidWidgetUpdater.stopRefreshing(applicationContext)
+                return if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
+            }
             val autoUpdated = mutableListOf<AppUpdate>()
             val remainingUpdates = mutableListOf<AppUpdate>()
 
@@ -41,7 +47,8 @@ class UpdateCheckWorker(
                 container.apkInstaller.isShizukuReady()
 
             if (canAutoUpdate && updates.isNotEmpty()) {
-                for (update in updates) {
+                // Updating UpDroid kills this process, so it has to be the last one.
+                for (update in updates.sortedBy { it.packageName == applicationContext.packageName }) {
                     val downloadUrl = update.downloadUrl
                     if (downloadUrl.isNullOrBlank()) {
                         remainingUpdates += update
@@ -88,13 +95,24 @@ class UpdateCheckWorker(
             if (autoUpdated.isNotEmpty()) {
                 NotificationHelper.showAutoUpdatedNotification(applicationContext, autoUpdated)
             }
-            if (remainingUpdates.isNotEmpty()) {
+            val hasNewUpdates = container.preferencesRepository.markNotified(
+                versionKeys = remainingUpdates.mapTo(mutableSetOf()) { it.ignoreVersionKey },
+                keepPrevious = finalSnapshot.failedSources.isNotEmpty()
+            )
+            if (hasNewUpdates) {
                 NotificationHelper.showUpdatesNotification(applicationContext, remainingUpdates)
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            Result.retry()
+            UpDroidWidgetUpdater.stopRefreshing(applicationContext)
+            if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
         }
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 3
     }
 }
 

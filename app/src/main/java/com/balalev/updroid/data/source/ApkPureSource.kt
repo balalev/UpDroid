@@ -38,7 +38,7 @@ class ApkPureSource(
             apps.map { app ->
                 async {
                     semaphore.withPermit {
-                        checkSingleApp(app, context)
+                        context.reporting { checkSingleApp(app, context) }
                     }
                 }
             }.awaitAll().filterNotNull()
@@ -75,7 +75,7 @@ class ApkPureSource(
             results += SearchResult(
                 packageName = pkg,
                 name = title,
-                summary = "APKPure",
+                summary = "",
                 versionName = "Latest",
                 versionCode = 0L,
                 sourceId = sourceId,
@@ -153,10 +153,6 @@ class ApkPureSource(
             .header("Accept", "text/html,application/xhtml+xml")
             .header("Accept-Language", "en-US,en;q=0.9")
             .build()
-        return runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else (resp.request.url.toString() to resp.body.string())
-            }
-        }.getOrNull()
+        return httpClient.fetchPage(req)?.let { it.finalUrl to it.body }
     }
 }

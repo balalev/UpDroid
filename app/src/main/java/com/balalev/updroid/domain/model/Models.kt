@@ -5,53 +5,53 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class SourceId(
     val displayName: String,
-    val description: String,
-    val supportsDirectDownload: Boolean = true,
-    val supportsSearch: Boolean = true
+    /** Web pages that are queried once per app, so the site learns every checked package name. */
+    val looksUpEachApp: Boolean = false
 ) {
     FDROID(
-        displayName = "F-Droid",
-        description = "Hivatalos nyílt forráskódú Android tároló (index-v2)"
+        displayName = "F-Droid"
     ),
     IZZY_ON_DROID(
-        displayName = "IzzyOnDroid",
-        description = "Közösségi F-Droid tároló gyors frissítésekkel"
+        displayName = "IzzyOnDroid"
     ),
     GITHUB(
-        displayName = "GitHub",
-        description = "GitHub Releases API nyílt forráskódú appokhoz"
+        displayName = "GitHub"
     ),
     GITLAB(
-        displayName = "GitLab",
-        description = "GitLab Releases API nyílt forráskódú appokhoz"
+        displayName = "GitLab"
     ),
     APTOIDE(
         displayName = "Aptoide",
-        description = "Publikus Aptoide WebServices katalógus"
+        looksUpEachApp = true
     ),
     APKPURE(
         displayName = "APKPure",
-        description = "Széles alkalmazáskínálat (APK / XAPK)"
+        looksUpEachApp = true
     ),
     APKMIRROR(
         displayName = "APKMirror",
-        description = "Ellenőrzött kiadások katalógusa"
-    )
+        looksUpEachApp = true
+    );
+
+    companion object {
+        /** Scraped catalogs are opt-in on new installations. */
+        val DEFAULT_ENABLED: Set<SourceId> = entries.toSet() - setOf(APKPURE, APKMIRROR)
+    }
 }
 
 @Serializable
-enum class ThemeMode(val label: String) {
-    SYSTEM("Rendszer"),
-    LIGHT("Világos"),
-    DARK("Sötét")
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
 }
 
 @Serializable
-enum class BackgroundInterval(val label: String, val hours: Long) {
-    OFF("Kikapcsolva", 0L),
-    HOURS_6("6 óránként", 6L),
-    HOURS_12("12 óránként", 12L),
-    HOURS_24("Naponta", 24L)
+enum class BackgroundInterval(val hours: Long) {
+    OFF(0L),
+    HOURS_6(6L),
+    HOURS_12(12L),
+    HOURS_24(24L)
 }
 
 @Serializable
@@ -131,7 +131,9 @@ data class SearchResult(
     val externalPageUrl: String?,
     val iconUrl: String? = null,
     val fileSizeBytes: Long? = null,
-    val isSplitArchive: Boolean = false
+    val isSplitArchive: Boolean = false,
+    /** Third-party store or person that uploaded the file, if the source is not curated. */
+    val uploader: String? = null
 )
 
 sealed interface InstallTaskState {

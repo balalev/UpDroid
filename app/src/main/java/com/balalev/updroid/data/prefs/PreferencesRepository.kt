@@ -15,16 +15,23 @@ import com.balalev.updroid.domain.model.ThemeMode
 import com.balalev.updroid.domain.model.TrackedRepo
 import com.balalev.updroid.domain.model.UpdateHistoryEntry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "updroid_settings")
 
+/** Separate file, because it is excluded from cloud backup (see data_extraction_rules.xml). */
+private val Context.secretsStore: DataStore<Preferences> by preferencesDataStore(name = "updroid_secrets")
+
 data class UserSettings(
-    val enabledSources: Set<SourceId> = SourceId.entries.toSet(),
+    val enabledSources: Set<SourceId> = SourceId.DEFAULT_ENABLED,
     val sourcePriority: List<SourceId> = SourceId.entries,
     val ignoredPackages: Set<String> = emptySet(),
     val ignoredVersions: Set<String> = emptySet(),
@@ -69,12 +76,43 @@ class PreferencesRepository(private val context: Context) {
         val USE_SHIZUKU = booleanPreferencesKey("use_shizuku")
         val AUTO_UPDATE_SHIZUKU = booleanPreferencesKey("auto_update_shizuku")
         val INCLUDE_PRE_RELEASES = booleanPreferencesKey("include_pre_releases")
+        val NOTIFIED_UPDATES = stringSetPreferencesKey("notified_updates")
     }
 
-    val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+    private val migrationMutex = Mutex()
+    private var migrated = false
+
+    /**
+     * Moves the GitHub token out of the backed-up settings, and pins the enabled sources of existing
+     * installations, so that changing the defaults does not switch off sources somebody already uses.
+     */
+    private suspend fun migrateOnce() = migrationMutex.withLock {
+        if (migrated) return@withLock
+        val current = context.dataStore.data.first()
+        current[Keys.GITHUB_TOKEN]?.let { token ->
+            context.secretsStore.edit { it[Keys.GITHUB_TOKEN] = token }
+        }
+        if (current[Keys.GITHUB_TOKEN] != null || current[Keys.ENABLED_SOURCES] == null) {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val isUpgrade = info.lastUpdateTime > info.firstInstallTime
+            context.dataStore.edit { prefs ->
+                prefs.remove(Keys.GITHUB_TOKEN)
+                if (prefs[Keys.ENABLED_SOURCES] == null) {
+                    val sources = if (isUpgrade) SourceId.entries.toSet() else SourceId.DEFAULT_ENABLED
+                    prefs[Keys.ENABLED_SOURCES] = sources.mapTo(mutableSetOf()) { it.name }
+                }
+            }
+        }
+        migrated = true
+    }
+
+    val settingsFlow: Flow<UserSettings> = combine(
+        context.dataStore.data,
+        context.secretsStore.data
+    ) { prefs, secrets ->
         val enabled = prefs[Keys.ENABLED_SOURCES]?.mapNotNull { name ->
             runCatching { SourceId.valueOf(name) }.getOrNull()
-        }?.toSet() ?: SourceId.entries.toSet()
+        }?.toSet() ?: SourceId.DEFAULT_ENABLED
 
         val priority = prefs[Keys.SOURCE_PRIORITY]?.let { raw ->
             runCatching { json.decodeFromString<List<SourceId>>(raw) }.getOrNull()
@@ -116,7 +154,7 @@ class PreferencesRepository(private val context: Context) {
             customFDroidRepos = customRepos,
             pinnedAppSources = pinnedSources,
             recentSearches = recentSearches,
-            githubToken = prefs[Keys.GITHUB_TOKEN] ?: "",
+            githubToken = secrets[Keys.GITHUB_TOKEN] ?: "",
             showSystemApps = prefs[Keys.SHOW_SYSTEM_APPS] ?: false,
             themeMode = theme,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
@@ -126,7 +164,7 @@ class PreferencesRepository(private val context: Context) {
             autoUpdateWithShizuku = prefs[Keys.AUTO_UPDATE_SHIZUKU] ?: false,
             includePreReleases = prefs[Keys.INCLUDE_PRE_RELEASES] ?: false
         )
-    }
+    }.onStart { migrateOnce() }
 
     val updateHistoryFlow: Flow<List<UpdateHistoryEntry>> = context.dataStore.data.map { prefs ->
         prefs[Keys.UPDATE_HISTORY]?.let { raw ->
@@ -137,30 +175,30 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setSourceEnabled(sourceId: SourceId, enabled: Boolean) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.ENABLED_SOURCES]?.toMutableSet()
-                ?: SourceId.entries.map { it.name }.toMutableSet()
+                ?: SourceId.DEFAULT_ENABLED.mapTo(mutableSetOf()) { it.name }
             if (enabled) current.add(sourceId.name) else current.remove(sourceId.name)
             prefs[Keys.ENABLED_SOURCES] = current
         }
     }
 
-    suspend fun moveSourcePriority(sourceId: SourceId, moveUp: Boolean) {
+    suspend fun setSourcePriority(order: List<SourceId>) {
         context.dataStore.edit { prefs ->
-            val current = prefs[Keys.SOURCE_PRIORITY]?.let { raw ->
-                runCatching { json.decodeFromString<List<SourceId>>(raw) }.getOrNull()
-            }?.let { saved ->
-                val valid = saved.distinct()
-                (valid + SourceId.entries.filterNot { it in valid }).toMutableList()
-            } ?: SourceId.entries.toMutableList()
-
-            val index = current.indexOf(sourceId)
-            if (index < 0) return@edit
-            val targetIndex = if (moveUp) index - 1 else index + 1
-            if (targetIndex in current.indices) {
-                val item = current.removeAt(index)
-                current.add(targetIndex, item)
-                prefs[Keys.SOURCE_PRIORITY] = json.encodeToString(current)
-            }
+            prefs[Keys.SOURCE_PRIORITY] = json.encodeToString(order)
         }
+    }
+
+    /**
+     * Remembers [versionKeys] as announced. Returns true if any of them had not been announced before.
+     * After an incomplete check use [keepPrevious], or updates of the failed sources are announced again.
+     */
+    suspend fun markNotified(versionKeys: Set<String>, keepPrevious: Boolean): Boolean {
+        var hasNew = false
+        context.dataStore.edit { prefs ->
+            val previous = prefs[Keys.NOTIFIED_UPDATES].orEmpty()
+            hasNew = (versionKeys - previous).isNotEmpty()
+            prefs[Keys.NOTIFIED_UPDATES] = if (keepPrevious) previous + versionKeys else versionKeys
+        }
+        return hasNew
     }
 
     suspend fun addCustomFDroidRepo(name: String, url: String) {
@@ -306,7 +344,7 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setGithubToken(token: String) {
-        context.dataStore.edit { prefs ->
+        context.secretsStore.edit { prefs ->
             prefs[Keys.GITHUB_TOKEN] = token.trim()
         }
     }

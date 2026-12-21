@@ -8,25 +8,36 @@ import com.balalev.updroid.data.source.FDroidRepoSource
 import com.balalev.updroid.data.source.SourceContext
 import com.balalev.updroid.domain.model.AppUpdate
 import com.balalev.updroid.domain.model.CustomFDroidRepo
+import com.balalev.updroid.domain.model.InstalledApp
 import com.balalev.updroid.domain.model.SearchResult
 import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.domain.model.SourceScanStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 data class ScanSnapshot(
     val updates: List<AppUpdate> = emptyList(),
     val sourceStatuses: List<SourceScanStatus> = emptyList(),
     val isScanning: Boolean = false
-)
+) {
+    val failedSources: List<SourceScanStatus>
+        get() = sourceStatuses.filter { !it.isRunning && it.error != null }
+
+    /** True if so many sources failed that an empty list says nothing about the apps being up to date. */
+    val isInconclusive: Boolean
+        get() = !isScanning && failedSources.isNotEmpty() && failedSources.size * 2 >= sourceStatuses.size
+}
 
 data class SearchSnapshot(
     val results: List<SearchResult> = emptyList(),
-    val isSearching: Boolean = false
+    val isSearching: Boolean = false,
+    val failedSources: Set<SourceId> = emptySet()
 )
 
 class UpdateEngine(
@@ -72,6 +83,7 @@ class UpdateEngine(
         }
         val collectedUpdates = mutableListOf<AppUpdate>()
         var remainingCustom = customSources.size
+        var mainFDroidRunning = activeSources.any { it.sourceId == SourceId.FDROID }
 
         send(
             ScanSnapshot(
@@ -83,24 +95,18 @@ class UpdateEngine(
 
         val jobs = activeSources.map { source ->
             launch {
-                val result = runCatching {
-                    source.checkUpdates(installedApps, sourceContext)
-                }
+                val outcome = checkSource(source, installedApps, sourceContext)
                 mutex.withLock {
-                    val found = result.getOrDefault(emptyList())
-                        .filterNot { it.ignoreVersionKey in settings.ignoredVersions }
-                        .filter { update ->
-                            val pinned = settings.pinnedAppSources[update.packageName]
-                            pinned == null || pinned == update.sourceId
-                        }
+                    val found = outcome.updates.filter { it.isWanted(settings) }
                     collectedUpdates.addAll(found)
                     val prev = statuses[source.sourceId]
+                    if (source.sourceId == SourceId.FDROID) mainFDroidRunning = false
                     val stillWaitingCustom = source.sourceId == SourceId.FDROID && remainingCustom > 0
                     statuses[source.sourceId] = SourceScanStatus(
                         sourceId = source.sourceId,
                         isRunning = stillWaitingCustom,
                         foundCount = (prev?.foundCount ?: 0) + found.size,
-                        error = result.exceptionOrNull()?.message
+                        error = outcome.error ?: prev?.error
                     )
                     val merged = deduplicateUpdates(collectedUpdates, settings.sourcePriority)
                     val stillScanning = statuses.values.any { it.isRunning } || remainingCustom > 0
@@ -117,26 +123,17 @@ class UpdateEngine(
 
         val customJobs = customSources.map { customSource ->
             launch {
-                val result = runCatching {
-                    customSource.checkUpdates(installedApps, sourceContext)
-                }
+                val outcome = checkSource(customSource, installedApps, sourceContext)
                 mutex.withLock {
                     remainingCustom -= 1
-                    val found = result.getOrDefault(emptyList())
-                        .filterNot { it.ignoreVersionKey in settings.ignoredVersions }
-                        .filter { update ->
-                            val pinned = settings.pinnedAppSources[update.packageName]
-                            pinned == null || pinned == update.sourceId
-                        }
+                    val found = outcome.updates.filter { it.isWanted(settings) }
                     collectedUpdates.addAll(found)
                     val prev = statuses[SourceId.FDROID]
-                    val mainFDroidStillRunning = activeSources.any { it.sourceId == SourceId.FDROID } &&
-                        (prev?.isRunning == true) && remainingCustom > 0
                     statuses[SourceId.FDROID] = SourceScanStatus(
                         sourceId = SourceId.FDROID,
-                        isRunning = remainingCustom > 0 || mainFDroidStillRunning,
+                        isRunning = remainingCustom > 0 || mainFDroidRunning,
                         foundCount = (prev?.foundCount ?: 0) + found.size,
-                        error = prev?.error
+                        error = prev?.error ?: outcome.error
                     )
                     val merged = deduplicateUpdates(collectedUpdates, settings.sourcePriority)
                     val stillScanning = statuses.values.any { it.isRunning } || remainingCustom > 0
@@ -185,17 +182,25 @@ class UpdateEngine(
 
         val mutex = Mutex()
         val combined = mutableListOf<SearchResult>()
+        val failed = mutableSetOf<SourceId>()
         var remaining = activeSources.size
 
         send(SearchSnapshot(results = emptyList(), isSearching = true))
 
         val jobs = activeSources.map { source ->
             launch {
-                val found = runCatching {
-                    source.search(trimmed, sourceContext)
-                }.getOrDefault(emptyList())
+                val failure = AtomicReference<Throwable?>(null)
+                val found = try {
+                    source.search(trimmed, sourceContext.copy(reportFailure = { failure.compareAndSet(null, it) }))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failure.set(e)
+                    emptyList()
+                }
 
                 mutex.withLock {
+                    if (failure.get() != null) failed += source.sourceId
                     combined.addAll(found)
                     remaining -= 1
                     val sorted = combined
@@ -211,11 +216,36 @@ class UpdateEngine(
                                 it.name.lowercase()
                             }
                         )
-                    send(SearchSnapshot(results = sorted, isSearching = remaining > 0))
+                    send(SearchSnapshot(sorted, isSearching = remaining > 0, failedSources = failed.toSet()))
                 }
             }
         }
         jobs.forEach { it.join() }
+    }
+
+    private class SourceOutcome(val updates: List<AppUpdate>, val error: String?)
+
+    private suspend fun checkSource(
+        source: AppSource,
+        apps: List<InstalledApp>,
+        context: SourceContext
+    ): SourceOutcome {
+        val failure = AtomicReference<Throwable?>(null)
+        val updates = try {
+            source.checkUpdates(apps, context.copy(reportFailure = { failure.compareAndSet(null, it) }))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Includes OutOfMemoryError: a failing source must be visible, not look like "no updates".
+            failure.set(e)
+            emptyList()
+        }
+        return SourceOutcome(updates, failure.get()?.let { it.message ?: it.javaClass.simpleName })
+    }
+
+    private fun AppUpdate.isWanted(settings: UserSettings): Boolean {
+        val pinned = settings.pinnedAppSources[packageName]
+        return ignoreVersionKey !in settings.ignoredVersions && (pinned == null || pinned == sourceId)
     }
 
     fun clearAllCaches() {

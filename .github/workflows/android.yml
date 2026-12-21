@@ -36,8 +36,8 @@ jobs:
             echo "UPDROID_KEYSTORE_PATH=${{ runner.temp }}/updroid-release.jks" >> "$GITHUB_ENV"
           fi
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+      - name: Run unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build Debug & Release APKs
         env:

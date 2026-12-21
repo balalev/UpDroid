@@ -65,7 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -88,6 +88,7 @@ import com.balalev.updroid.ui.UpDroidViewModel
 import com.balalev.updroid.ui.navigation.TopLevelBackStack
 import com.balalev.updroid.ui.screens.AppsScreen
 import com.balalev.updroid.ui.screens.SearchScreen
+import com.balalev.updroid.ui.screens.SettingsPage
 import com.balalev.updroid.ui.screens.SettingsScreen
 import com.balalev.updroid.ui.screens.UpdatesScreen
 import com.balalev.updroid.ui.theme.UpDroidTheme
@@ -121,6 +122,8 @@ private data object SettingsRoute : UpDroidRoute {
     override val labelRes = R.string.nav_settings
     override val icon = Icons.Rounded.Settings
 }
+
+private data class SettingsPageRoute(val page: SettingsPage)
 
 private val TOP_LEVEL_ROUTES: List<UpDroidRoute> = listOf(
     UpdatesRoute,
@@ -393,7 +396,10 @@ private fun UpDroidAppContent(
     onImportBackup: () -> Unit,
     onInstallLocalApk: () -> Unit
 ) {
-    val context = LocalContext.current
+    val signatureMismatchText = stringResource(R.string.error_signature_mismatch)
+    val rateLimitText = stringResource(R.string.github_rate_limit_message)
+    val resources = LocalResources.current
+    val isUpdatingAll by viewModel.isUpdatingAll.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val scanSnapshot by viewModel.scanSnapshot.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
@@ -411,12 +417,17 @@ private fun UpDroidAppContent(
                 when (stack.topLevelKey) {
                     SearchRoute -> "search"
                     AppsRoute -> "apps"
-                    SettingsRoute -> "settings"
+                    SettingsRoute -> (stack.backStack.last() as? SettingsPageRoute)
+                        ?.let { "settings/${it.page.name}" }
+                        ?: "settings"
                     else -> "updates"
                 }
             },
             restore = { saved ->
-                val route: Any = when (saved) {
+                val page = saved.substringAfter('/', "").let { name ->
+                    SettingsPage.entries.firstOrNull { it.name == name }
+                }
+                val route: Any = when (saved.substringBefore('/')) {
                     "search" -> SearchRoute
                     "apps" -> AppsRoute
                     "settings" -> SettingsRoute
@@ -424,6 +435,7 @@ private fun UpDroidAppContent(
                 }
                 TopLevelBackStack<Any>(UpdatesRoute).apply {
                     if (route != UpdatesRoute) addTopLevel(route)
+                    if (page != null) add(SettingsPageRoute(page))
                 }
             }
         )
@@ -473,9 +485,7 @@ private fun UpDroidAppContent(
                     onOpenExternalUrl(event.url)
                 }
                 is UpDroidViewModel.UiEvent.SignatureMismatch -> {
-                    snackbarHostState.showSnackbar(
-                        context.getString(R.string.error_signature_mismatch)
-                    )
+                    snackbarHostState.showSnackbar(signatureMismatchText)
                 }
                 UpDroidViewModel.UiEvent.RequestInstallPermission -> {
                     onRequestInstallPermission()
@@ -484,12 +494,55 @@ private fun UpDroidAppContent(
         }
     }
 
+    val settingsContent: @Composable (SettingsPage?) -> Unit = { page ->
+        SettingsScreen(
+            page = page,
+            onOpenPage = { topLevelBackStack.add(SettingsPageRoute(it)) },
+            onBack = { topLevelBackStack.removeLast() },
+            settings = settings,
+            shizukuStatus = shizukuStatus,
+            cacheSizeBytes = cacheSizeBytes,
+            currentLanguage = currentLanguage,
+            extraBottomPadding = extraBottomPadding,
+            onToggleSource = viewModel::setSourceEnabled,
+            onReorderSources = viewModel::setSourcePriority,
+            onAddCustomFDroidRepo = viewModel::addCustomFDroidRepo,
+            onToggleCustomFDroidRepo = viewModel::toggleCustomFDroidRepo,
+            onRemoveCustomFDroidRepo = viewModel::removeCustomFDroidRepo,
+            onUseShizukuChange = viewModel::setUseShizuku,
+            onAutoUpdateWithShizukuChange = viewModel::setAutoUpdateWithShizuku,
+            onRequestShizukuPermission = viewModel::requestShizukuPermission,
+            onRefreshShizukuStatus = viewModel::refreshShizukuStatus,
+            onRemoveTrackedRepo = viewModel::removeTrackedRepo,
+            onSaveGithubToken = viewModel::setGithubToken,
+            onThemeModeChange = viewModel::setThemeMode,
+            onLanguageChange = onLanguageChange,
+            onDynamicColorChange = viewModel::setDynamicColor,
+            onShowSystemAppsChange = viewModel::setShowSystemApps,
+            onIncludePreReleasesChange = viewModel::setIncludePreReleases,
+            onBackgroundIntervalChange = viewModel::setBackgroundInterval,
+            onWifiOnlyChange = viewModel::setWifiOnlyBackground,
+            onRequestNotificationPermission = onRequestNotificationPermission,
+            onExportBackup = onExportBackup,
+            onImportBackup = onImportBackup,
+            onClearIgnoredVersions = viewModel::clearIgnoredVersions,
+            onClearCache = viewModel::clearAllCaches,
+            onInstallLocalApk = onInstallLocalApk,
+            onCheckSelfUpdate = {
+                topLevelBackStack.addTopLevel(UpdatesRoute)
+                viewModel.scanForUpdates(forceRefreshCache = true)
+            },
+            onOpenProjectUrl = onOpenExternalUrl
+        )
+    }
+
     val navContent: @Composable () -> Unit = {
         NavDisplay(
             backStack = topLevelBackStack.backStack,
             onBack = { topLevelBackStack.removeLast() },
             entryProvider = entryProvider {
                 entry<UpdatesRoute> {
+                    LaunchedEffect(Unit) { viewModel.rescanIfSettingsChanged() }
                     UpdatesScreen(
                         scanSnapshot = scanSnapshot,
                         installStates = installStates,
@@ -505,12 +558,21 @@ private fun UpDroidAppContent(
                         onSaveApk = { update -> viewModel.saveUpdateApkToDownloads(update) },
                         onClearHistory = viewModel::clearUpdateHistory,
                         onRateLimitClick = {
+                            scope.launch { snackbarHostState.showSnackbar(rateLimitText) }
+                        },
+                        onSourceErrorClick = { status ->
                             scope.launch {
                                 snackbarHostState.showSnackbar(
-                                    context.getString(R.string.github_rate_limit_message)
+                                    resources.getString(
+                                        R.string.source_error_message,
+                                        status.sourceId.displayName,
+                                        status.error.orEmpty()
+                                    )
                                 )
                             }
-                        }
+                        },
+                        isUpdatingAll = isUpdatingAll,
+                        onCancelUpdateAll = viewModel::cancelUpdateAll
                     )
                 }
                 entry<SearchRoute> {
@@ -524,6 +586,7 @@ private fun UpDroidAppContent(
                         installStates = installStates,
                         installedAppsByPackage = installedByPackage,
                         recentSearches = settings.recentSearches,
+                        sourcePriority = settings.sourcePriority,
                         extraBottomPadding = extraBottomPadding,
                         onQueryChange = viewModel::onSearchQueryChange,
                         onSearchSubmit = viewModel::executeSearchNow,
@@ -554,44 +617,8 @@ private fun UpDroidAppContent(
                         onExportApk = viewModel::exportInstalledApk
                     )
                 }
-                entry<SettingsRoute> {
-                    SettingsScreen(
-                        settings = settings,
-                        shizukuStatus = shizukuStatus,
-                        cacheSizeBytes = cacheSizeBytes,
-                        currentLanguage = currentLanguage,
-                        extraBottomPadding = extraBottomPadding,
-                        onToggleSource = viewModel::setSourceEnabled,
-                        onMoveSourcePriority = viewModel::moveSourcePriority,
-                        onAddCustomFDroidRepo = viewModel::addCustomFDroidRepo,
-                        onToggleCustomFDroidRepo = viewModel::toggleCustomFDroidRepo,
-                        onRemoveCustomFDroidRepo = viewModel::removeCustomFDroidRepo,
-                        onUseShizukuChange = viewModel::setUseShizuku,
-                        onAutoUpdateWithShizukuChange = viewModel::setAutoUpdateWithShizuku,
-                        onRequestShizukuPermission = viewModel::requestShizukuPermission,
-                        onRefreshShizukuStatus = viewModel::refreshShizukuStatus,
-                        onRemoveTrackedRepo = viewModel::removeTrackedRepo,
-                        onSaveGithubToken = viewModel::setGithubToken,
-                        onThemeModeChange = viewModel::setThemeMode,
-                        onLanguageChange = onLanguageChange,
-                        onDynamicColorChange = viewModel::setDynamicColor,
-                        onShowSystemAppsChange = viewModel::setShowSystemApps,
-                        onIncludePreReleasesChange = viewModel::setIncludePreReleases,
-                        onBackgroundIntervalChange = viewModel::setBackgroundInterval,
-                        onWifiOnlyChange = viewModel::setWifiOnlyBackground,
-                        onRequestNotificationPermission = onRequestNotificationPermission,
-                        onExportBackup = onExportBackup,
-                        onImportBackup = onImportBackup,
-                        onClearIgnoredVersions = viewModel::clearIgnoredVersions,
-                        onClearCache = viewModel::clearAllCaches,
-                        onInstallLocalApk = onInstallLocalApk,
-                        onCheckSelfUpdate = {
-                            topLevelBackStack.addTopLevel(UpdatesRoute)
-                            viewModel.scanForUpdates(forceRefreshCache = true)
-                        },
-                        onOpenProjectUrl = onOpenExternalUrl
-                    )
-                }
+                entry<SettingsRoute> { settingsContent(null) }
+                entry<SettingsPageRoute> { route -> settingsContent(route.page) }
             }
         )
     }

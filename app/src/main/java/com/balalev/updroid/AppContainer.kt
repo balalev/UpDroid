@@ -17,6 +17,8 @@ import com.balalev.updroid.installer.ApkInstaller
 import com.balalev.updroid.worker.UpdateWorkScheduler
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okio.ByteString.Companion.encodeUtf8
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
@@ -62,20 +64,32 @@ class AppContainer(context: Context) {
         ApkMirrorSource(httpClient = httpClient)
     )
 
+    private val customRepoSources = ConcurrentHashMap<String, FDroidRepoSource>()
+
     val updateEngine = UpdateEngine(
         installedAppsRepo = installedAppsRepository,
         sources = sources,
         cacheDir = appContext.cacheDir,
-        customFDroidSourceFactory = { repo ->
+        customFDroidSourceFactory = { repo -> customRepoSource(repo.url) }
+    )
+
+    /** Kept per URL, so the parsed index survives between scans. */
+    private fun customRepoSource(url: String): FDroidRepoSource =
+        customRepoSources.getOrPut(url) {
             FDroidRepoSource(
                 sourceId = SourceId.FDROID,
-                repoBaseUrl = repo.url,
+                repoBaseUrl = url,
                 cacheDir = appContext.cacheDir,
                 httpClient = httpClient,
-                json = json
+                json = json,
+                cacheKey = "custom_" + url.encodeUtf8().sha256().hex().take(16)
             )
         }
-    )
+
+    fun clearAllCaches() {
+        customRepoSources.values.forEach { it.clearCache() }
+        updateEngine.clearAllCaches()
+    }
 
     val apkDownloader = ApkDownloader(
         httpClient = httpClient,

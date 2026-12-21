@@ -24,7 +24,8 @@ class UpDroidApplication : Application() {
             val settings = container.preferencesRepository.settingsFlow.first()
             container.workScheduler.schedule(
                 interval = settings.backgroundInterval,
-                wifiOnly = settings.wifiOnlyBackground
+                wifiOnly = settings.wifiOnlyBackground,
+                requireCharging = settings.useShizuku && settings.autoUpdateWithShizuku
             )
         }
     }

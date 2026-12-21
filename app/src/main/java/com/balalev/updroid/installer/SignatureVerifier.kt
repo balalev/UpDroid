@@ -78,6 +78,18 @@ class SignatureVerifier(private val context: Context) {
         }
     }
 
+    /** Package name inside an APK or a split bundle, or null if it cannot be read. */
+    fun getArchivePackageName(file: File): String? {
+        val isArchive = !file.extension.equals("apk", true)
+        val apk = if (isArchive) extractPrimaryApkForVerification(file) ?: return null else file
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.packageName
+        } finally {
+            if (isArchive) apk.delete()
+        }
+    }
+
     fun verifyBeforeInstall(packageName: String, file: File): SignatureCheckResult {
         if (!packageName.contains('.')) return SignatureCheckResult.NewInstall
 
@@ -104,7 +116,8 @@ class SignatureVerifier(private val context: Context) {
                     .filter { !it.isDirectory && it.name.endsWith(".apk", ignoreCase = true) }
                 val baseEntry = entries.firstOrNull {
                     it.name.substringAfterLast('/').equals("base.apk", ignoreCase = true)
-                } ?: entries.firstOrNull() ?: return null
+                } ?: entries.filterNot { isConfigSplit(it.name) }.maxByOrNull { it.size }
+                    ?: entries.firstOrNull() ?: return null
 
                 val tmp = File.createTempFile("sig_verify_", ".apk", context.cacheDir)
                 zip.getInputStream(baseEntry).use { input ->
@@ -115,6 +128,12 @@ class SignatureVerifier(private val context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Splits such as "config.arm64_v8a.apk" or "split_config.hu.apk" cannot be parsed on their own. */
+    private fun isConfigSplit(entryName: String): Boolean {
+        val name = entryName.substringAfterLast('/').lowercase()
+        return name.startsWith("config.") || name.startsWith("split_")
     }
 
     private fun extractSha256Set(signingInfo: SigningInfo?): Set<String> {

@@ -4,11 +4,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import com.balalev.updroid.data.prefs.UserSettings
 import com.balalev.updroid.data.source.GitHubRateLimitException
 import com.balalev.updroid.domain.ScanSnapshot
@@ -23,6 +29,7 @@ import com.balalev.updroid.domain.model.UpdateHistoryEntry
 import com.balalev.updroid.installer.ShizukuStatus
 import com.balalev.updroid.ui.screens.AppsScreen
 import com.balalev.updroid.ui.screens.SearchScreen
+import com.balalev.updroid.ui.screens.SettingsPage
 import com.balalev.updroid.ui.screens.SettingsScreen
 import com.balalev.updroid.ui.screens.UpdatesScreen
 import com.balalev.updroid.ui.theme.UpDroidTheme
@@ -233,7 +240,7 @@ class UpDroidUiTest {
             }
         }
 
-        composeRule.onNodeWithText(linkedLabel).performClick()
+        composeRule.onNode(hasText(linkedLabel) and isToggleable()).performClick()
         composeRule.onNodeWithText("OtherApp").assertDoesNotExist()
         composeRule.onNodeWithText("LinkedApp").assertIsDisplayed().performClick()
         composeRule.onNodeWithText(exportLabel).assertIsDisplayed().performClick()
@@ -250,6 +257,7 @@ class UpDroidUiTest {
         composeRule.setContent {
             UpDroidTheme {
                 SettingsScreen(
+                    page = SettingsPage.SOURCES,
                     settings = UserSettings(),
                     shizukuStatus = ShizukuStatus.READY,
                     onToggleSource = { _, _ -> },
@@ -287,20 +295,17 @@ class UpDroidUiTest {
 
     @Test
     fun settingsScreen_sourcePriorityReorderCallbackFires() {
-        var movedSource: SourceId? = null
-        var movedUp: Boolean? = null
-        val moveDownDesc = composeRule.activity.getString(R.string.settings_move_down)
+        var newOrder = emptyList<SourceId>()
+        val handle = composeRule.activity.getString(R.string.settings_drag_handle, "F-Droid")
 
         composeRule.setContent {
             UpDroidTheme {
                 SettingsScreen(
+                    page = SettingsPage.SOURCES,
                     settings = UserSettings(),
                     shizukuStatus = ShizukuStatus.READY,
                     onToggleSource = { _, _ -> },
-                    onMoveSourcePriority = { src, up ->
-                        movedSource = src
-                        movedUp = up
-                    },
+                    onReorderSources = { newOrder = it },
                     onUseShizukuChange = {},
                     onRequestShizukuPermission = {},
                     onRefreshShizukuStatus = {},
@@ -322,10 +327,14 @@ class UpDroidUiTest {
         }
 
         composeRule.onNodeWithText("1. F-Droid").assertIsDisplayed()
-        // Click first "Move down" icon button (for 1. F-Droid)
-        composeRule.onAllNodes(androidx.compose.ui.test.hasContentDescription(moveDownDesc))[0].performClick()
-        assertEquals(SourceId.FDROID, movedSource)
-        assertEquals(false, movedUp)
+        // Longer than one row plus the touch slop, so this moves F-Droid down by at least one place
+        composeRule.onNodeWithContentDescription(handle).performTouchInput {
+            swipe(center, center + Offset(0f, 90.dp.toPx()), durationMillis = 600)
+        }
+        composeRule.runOnIdle {
+            assertEquals(SourceId.entries.toSet(), newOrder.toSet())
+            assertEquals(SourceId.IZZY_ON_DROID, newOrder.first())
+        }
     }
 
     @Test
@@ -397,6 +406,7 @@ class UpDroidUiTest {
         composeRule.setContent {
             UpDroidTheme {
                 SettingsScreen(
+                    page = SettingsPage.INSTALLER,
                     settings = UserSettings(),
                     shizukuStatus = ShizukuStatus.READY,
                     cacheSizeBytes = 2L * 1024L * 1024L,
@@ -425,7 +435,65 @@ class UpDroidUiTest {
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(localApkLabel))
         composeRule.onNodeWithText(localApkLabel).assertIsDisplayed().performClick()
         assertTrue(localApkClicked)
-        composeRule.onNodeWithText("2.0 MB", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_menuOpensPages() {
+        var opened: SettingsPage? = null
+        val backup = composeRule.activity.getString(R.string.settings_section_backup)
+        composeRule.setContent {
+            UpDroidTheme {
+                SettingsScreen(
+                    onOpenPage = { opened = it },
+                    settings = UserSettings(),
+                    shizukuStatus = ShizukuStatus.READY,
+                    onToggleSource = { _, _ -> },
+                    onUseShizukuChange = {},
+                    onRequestShizukuPermission = {},
+                    onRefreshShizukuStatus = {},
+                    onRemoveTrackedRepo = {},
+                    onSaveGithubToken = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onShowSystemAppsChange = {},
+                    onIncludePreReleasesChange = {},
+                    onBackgroundIntervalChange = {},
+                    onWifiOnlyChange = {},
+                    onRequestNotificationPermission = {},
+                    onExportBackup = {},
+                    onImportBackup = {},
+                    onClearIgnoredVersions = {},
+                    onClearCache = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText(backup).performClick()
+        assertEquals(SettingsPage.BACKUP, opened)
+    }
+
+    @Test
+    fun updatesScreen_failedCheckIsNotShownAsUpToDate() {
+        val failed = composeRule.activity.getString(R.string.updates_failed_title)
+        val upToDate = composeRule.activity.getString(R.string.updates_empty_title)
+        composeRule.setContent {
+            UpDroidTheme {
+                UpdatesScreen(
+                    scanSnapshot = ScanSnapshot(
+                        sourceStatuses = listOf(SourceScanStatus(SourceId.FDROID, isRunning = false, error = "offline"))
+                    ),
+                    installStates = emptyMap(),
+                    onRefresh = {},
+                    onInstallClick = {},
+                    onCancelDownload = {},
+                    onOpenUrl = {},
+                    onUpdateAllClick = {},
+                    onIgnoreVersion = {},
+                    onIgnoreApp = {}
+                )
+            }
+        }
+        composeRule.onAllNodesWithText(failed)[0].assertIsDisplayed()
+        composeRule.onNodeWithText(upToDate).assertDoesNotExist()
     }
 
     @Test

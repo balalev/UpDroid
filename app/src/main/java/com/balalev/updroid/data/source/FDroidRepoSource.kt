@@ -9,36 +9,55 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Locale
 
+/**
+ * @param cacheKey unique name of this repository's cached index. Every repository needs its own,
+ * otherwise a small custom repository would overwrite the main F-Droid index.
+ */
 class FDroidRepoSource(
     override val sourceId: SourceId,
     private val repoBaseUrl: String,
     private val cacheDir: File,
     private val httpClient: OkHttpClient,
-    private val json: Json
+    private val json: Json,
+    private val cacheKey: String = sourceId.name.lowercase()
 ) : AppSource {
 
     private val mutex = Mutex()
     @Volatile
     private var cachedIndex: FDroidIndexV2? = null
+    private var cachedLanguage: String? = null
     private var lastLoadedAtMs: Long = 0L
 
     private val indexFile: File
-        get() = File(File(cacheDir, "indices").apply { mkdirs() }, "${sourceId.name.lowercase()}_index_v2.json")
+        get() = File(File(cacheDir, "indices").apply { mkdirs() }, "${cacheKey}_index_v2.json")
 
     private val etagFile: File
-        get() = File(File(cacheDir, "indices").apply { mkdirs() }, "${sourceId.name.lowercase()}_index_v2.etag")
+        get() = File(File(cacheDir, "indices").apply { mkdirs() }, "${cacheKey}_index_v2.etag")
 
     override suspend fun checkUpdates(
         apps: List<InstalledApp>,
         context: SourceContext
     ): List<AppUpdate> = withContext(Dispatchers.IO) {
-        val index = loadIndex(forceRefresh = context.forceRefreshCache) ?: return@withContext emptyList()
+        val index = loadIndex(context.forceRefreshCache, context.reportFailure)
         val updates = mutableListOf<AppUpdate>()
 
         for (app in apps) {
@@ -56,11 +75,6 @@ class FDroidRepoSource(
             val remoteName = bestVersion.manifest.versionName
 
             if (VersionComparator.isNewer(app.versionCode, app.versionName, remoteCode, remoteName)) {
-                val apkPath = bestVersion.file.name.trimStart('/')
-                val downloadUrl = "${repoBaseUrl.trimEnd('/')}/$apkPath"
-                val iconPath = pkg.metadata.icon?.localizedValue()?.name?.trimStart('/')
-                val iconUrl = iconPath?.let { "${repoBaseUrl.trimEnd('/')}/$it" }
-
                 updates += AppUpdate(
                     packageName = app.packageName,
                     appName = app.name,
@@ -69,10 +83,10 @@ class FDroidRepoSource(
                     newVersionName = remoteName,
                     newVersionCode = remoteCode,
                     sourceId = sourceId,
-                    downloadUrl = downloadUrl,
+                    downloadUrl = repoUrl(bestVersion.file.name),
                     externalPageUrl = "${repoBaseUrl.trimEnd('/')}/../packages/${app.packageName}/",
-                    changelog = bestVersion.whatsNew?.localizedValue(),
-                    iconUrl = iconUrl,
+                    changelog = bestVersion.whatsNew?.ifBlank { null },
+                    iconUrl = pkg.metadata.icon?.ifBlank { null }?.let(::repoUrl),
                     fileSizeBytes = bestVersion.file.size
                 )
             }
@@ -87,14 +101,14 @@ class FDroidRepoSource(
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext emptyList()
 
-        val index = loadIndex(forceRefresh = false) ?: return@withContext emptyList()
+        val index = loadIndex(forceRefresh = false, reportFailure = context.reportFailure)
         val lowerQuery = trimmed.lowercase()
 
         index.packages.entries
             .asSequence()
             .mapNotNull { (pkgName, pkg) ->
-                val name = pkg.metadata.name?.localizedValue() ?: pkgName
-                val summary = pkg.metadata.summary?.localizedValue().orEmpty()
+                val name = pkg.metadata.name?.ifBlank { null } ?: pkgName
+                val summary = pkg.metadata.summary.orEmpty()
                 val score = when {
                     name.equals(lowerQuery, ignoreCase = true) -> 100
                     pkgName.equals(lowerQuery, ignoreCase = true) -> 95
@@ -108,8 +122,6 @@ class FDroidRepoSource(
 
                 val bestVersion = selectBestVersion(pkg, context.deviceAbis, context.sdkInt)
                     ?: return@mapNotNull null
-                val apkPath = bestVersion.file.name.trimStart('/')
-                val iconPath = pkg.metadata.icon?.localizedValue()?.name?.trimStart('/')
 
                 score to SearchResult(
                     packageName = pkgName,
@@ -118,9 +130,9 @@ class FDroidRepoSource(
                     versionName = bestVersion.manifest.versionName,
                     versionCode = bestVersion.manifest.versionCode,
                     sourceId = sourceId,
-                    downloadUrl = "${repoBaseUrl.trimEnd('/')}/$apkPath",
+                    downloadUrl = repoUrl(bestVersion.file.name),
                     externalPageUrl = "${repoBaseUrl.trimEnd('/')}/../packages/$pkgName/",
-                    iconUrl = iconPath?.let { "${repoBaseUrl.trimEnd('/')}/$it" },
+                    iconUrl = pkg.metadata.icon?.ifBlank { null }?.let(::repoUrl),
                     fileSizeBytes = bestVersion.file.size
                 )
             }
@@ -130,6 +142,8 @@ class FDroidRepoSource(
             .toList()
     }
 
+    private fun repoUrl(path: String): String = "${repoBaseUrl.trimEnd('/')}/${path.trimStart('/')}"
+
     private fun selectBestVersion(
         pkg: FDroidPackage,
         deviceAbis: List<String>,
@@ -137,7 +151,7 @@ class FDroidRepoSource(
         allowPreRelease: Boolean = true,
         requiredSignersSha256: Set<String> = emptySet()
     ): FDroidVersion? {
-        return pkg.versions.values
+        return pkg.versions
             .filter { version ->
                 val minSdk = version.manifest.usesSdk?.minSdkVersion ?: 1
                 val abis = version.manifest.nativecode
@@ -153,90 +167,97 @@ class FDroidRepoSource(
             .maxByOrNull { it.manifest.versionCode }
     }
 
-    private suspend fun loadIndex(forceRefresh: Boolean): FDroidIndexV2? = mutex.withLock {
+    /**
+     * Returns the newest index available. If refreshing fails but an older copy exists, that copy is
+     * used and the failure is reported; without any copy the failure is thrown.
+     */
+    private suspend fun loadIndex(
+        forceRefresh: Boolean,
+        reportFailure: (Throwable) -> Unit
+    ): FDroidIndexV2 = mutex.withLock {
         val now = System.currentTimeMillis()
-        val memCacheValid = !forceRefresh && cachedIndex != null && (now - lastLoadedAtMs) < CACHE_TTL_MS
-        if (memCacheValid) return cachedIndex
+        val language = Locale.getDefault().toLanguageTag()
+        val memoryIndex = cachedIndex.takeIf { cachedLanguage == language }
+        if (!forceRefresh && memoryIndex != null && now - lastLoadedAtMs < CACHE_TTL_MS) {
+            return@withLock memoryIndex
+        }
 
-        val diskCacheFresh = !forceRefresh && indexFile.exists() && (now - indexFile.lastModified()) < CACHE_TTL_MS
-        if (diskCacheFresh) {
-            val parsed = parseIndexFile(indexFile)
-            if (parsed != null) {
-                cachedIndex = parsed
-                lastLoadedAtMs = now
-                return parsed
+        val diskFresh = !forceRefresh && indexFile.exists() &&
+            now - indexFile.lastModified() < CACHE_TTL_MS
+        var changed = false
+        var refreshed = diskFresh
+        if (!diskFresh) {
+            try {
+                changed = refreshIndexFile(now)
+                refreshed = true
+            } catch (e: IOException) {
+                if (!indexFile.exists()) throw e
+                reportFailure(e)
             }
         }
 
-        // Fetch index-v2.json with conditional ETag support
-        val url = "${repoBaseUrl.trimEnd('/')}/index-v2.json"
-        val requestBuilder = Request.Builder()
-            .url(url)
-            .header("User-Agent", "UpDroid/1.0 (Android)")
-
-        if (!forceRefresh && indexFile.exists() && etagFile.exists()) {
-            val savedEtag = runCatching { etagFile.readText().trim() }.getOrNull()
-            if (!savedEtag.isNullOrBlank()) {
-                requestBuilder.header("If-None-Match", savedEtag)
-            }
+        if (!changed && memoryIndex != null) {
+            if (refreshed) lastLoadedAtMs = now
+            return@withLock memoryIndex
         }
 
-        val downloaded = runCatching {
-            httpClient.newCall(requestBuilder.build()).execute().use { response ->
-                when {
-                    response.code == 304 && indexFile.exists() -> {
-                        indexFile.setLastModified(now)
-                        true
-                    }
-                    response.isSuccessful -> {
-                        val body = response.body
-                        val tmpFile = File(indexFile.parentFile, "${indexFile.name}.tmp")
-                        body.byteStream().use { input ->
-                            tmpFile.outputStream().use { output ->
-                                input.copyTo(output, bufferSize = 64 * 1024)
-                            }
-                        }
-                        if (tmpFile.exists()) {
-                            tmpFile.renameTo(indexFile)
-                        }
-                        response.header("ETag")?.let { etag ->
-                            try {
-                                etagFile.writeText(etag)
-                            } catch (_: Exception) {
-                            }
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }.getOrDefault(false)
-
-        if (downloaded || indexFile.exists()) {
-            val parsed = parseIndexFile(indexFile)
-            if (parsed != null) {
-                cachedIndex = parsed
-                lastLoadedAtMs = now
-                return parsed
-            }
-        }
-        cachedIndex
+        // Release the previous index first: both copies would not fit into a small heap.
+        cachedIndex = null
+        val parsed = parseIndexFile()
+        cachedIndex = parsed
+        cachedLanguage = language
+        lastLoadedAtMs = if (refreshed) now else 0L
+        parsed
     }
 
-    private fun parseIndexFile(file: File): FDroidIndexV2? {
-        return runCatching {
-            json.decodeFromString<FDroidIndexV2>(file.readText())
-        }.getOrNull()
+    /** Downloads the index unless the server confirms the cached copy is current. Returns true if it changed. */
+    private fun refreshIndexFile(now: Long): Boolean {
+        val requestBuilder = Request.Builder()
+            .url("${repoBaseUrl.trimEnd('/')}/index-v2.json")
+            .header("User-Agent", "UpDroid/1.0 (Android)")
+        if (indexFile.exists() && etagFile.exists()) {
+            etagFile.readText().trim().takeIf { it.isNotBlank() }?.let {
+                requestBuilder.header("If-None-Match", it)
+            }
+        }
+
+        return httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            when {
+                response.code == 304 && indexFile.exists() -> {
+                    indexFile.setLastModified(now)
+                    false
+                }
+                response.isSuccessful -> {
+                    val tmpFile = File(indexFile.parentFile, "${indexFile.name}.tmp")
+                    response.body.byteStream().use { input ->
+                        tmpFile.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+                    }
+                    etagFile.delete()
+                    Files.move(tmpFile.toPath(), indexFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    response.header("ETag")?.let(etagFile::writeText)
+                    true
+                }
+                else -> throw SourceHttpException(response.code)
+            }
+        }
+    }
+
+    /** Streams the index from disk: the main F-Droid index is ~80 MB and must never be held as one String. */
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun parseIndexFile(): FDroidIndexV2 = try {
+        indexFile.inputStream().buffered(64 * 1024).use { json.decodeFromStream<FDroidIndexV2>(it) }
+    } catch (e: SerializationException) {
+        // A damaged copy must not be confirmed by its ETag forever.
+        indexFile.delete()
+        etagFile.delete()
+        throw IOException("Invalid repository index", e)
     }
 
     fun clearCache() {
         cachedIndex = null
         lastLoadedAtMs = 0L
-        try {
-            indexFile.delete()
-            etagFile.delete()
-        } catch (_: Exception) {
-        }
+        indexFile.delete()
+        etagFile.delete()
     }
 
     companion object {
@@ -244,8 +265,40 @@ class FDroidRepoSource(
     }
 }
 
-private fun <T> Map<String, T>.localizedValue(): T? {
-    return this["hu"] ?: this["hu-HU"] ?: this["en-US"] ?: this["en"] ?: values.firstOrNull()
+/** Picks the text for the current app language, falling back to English. */
+internal fun <T> Map<String, T>.localizedValue(locale: Locale = Locale.getDefault()): T? =
+    this[locale.toLanguageTag()]
+        ?: this[locale.language]
+        ?: entries.firstOrNull { it.key.substringBefore('-') == locale.language }?.value
+        ?: this["en-US"]
+        ?: this["en"]
+        ?: values.firstOrNull()
+
+/** Keeps a single language of a localized map, so that the other translations can be collected right away. */
+private object LocalizedStringSerializer : KSerializer<String> {
+    private val delegate = MapSerializer(String.serializer(), String.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun deserialize(decoder: Decoder): String = delegate.deserialize(decoder).localizedValue().orEmpty()
+    override fun serialize(encoder: Encoder, value: String) = delegate.serialize(encoder, mapOf("en" to value))
+}
+
+private object LocalizedFileNameSerializer : KSerializer<String> {
+    private val delegate = MapSerializer(String.serializer(), FDroidFile.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun deserialize(decoder: Decoder): String =
+        delegate.deserialize(decoder).localizedValue()?.name.orEmpty()
+
+    override fun serialize(encoder: Encoder, value: String) =
+        delegate.serialize(encoder, mapOf("en" to FDroidFile(value)))
+}
+
+/** Versions are keyed by file hash, which is not needed. */
+private object VersionListSerializer : KSerializer<List<FDroidVersion>> {
+    private val delegate = MapSerializer(String.serializer(), FDroidVersion.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun deserialize(decoder: Decoder): List<FDroidVersion> = delegate.deserialize(decoder).values.toList()
+    override fun serialize(encoder: Encoder, value: List<FDroidVersion>) =
+        delegate.serialize(encoder, value.associateBy { it.file.name })
 }
 
 @Serializable
@@ -256,21 +309,26 @@ private data class FDroidIndexV2(
 @Serializable
 private data class FDroidPackage(
     val metadata: FDroidMetadata = FDroidMetadata(),
-    val versions: Map<String, FDroidVersion> = emptyMap()
+    @Serializable(with = VersionListSerializer::class)
+    val versions: List<FDroidVersion> = emptyList()
 )
 
 @Serializable
 private data class FDroidMetadata(
-    val name: Map<String, String>? = null,
-    val summary: Map<String, String>? = null,
-    val icon: Map<String, FDroidFile>? = null
+    @Serializable(with = LocalizedStringSerializer::class)
+    val name: String? = null,
+    @Serializable(with = LocalizedStringSerializer::class)
+    val summary: String? = null,
+    @Serializable(with = LocalizedFileNameSerializer::class)
+    val icon: String? = null
 )
 
 @Serializable
 private data class FDroidVersion(
     val file: FDroidFile,
     val manifest: FDroidManifest,
-    val whatsNew: Map<String, String>? = null
+    @Serializable(with = LocalizedStringSerializer::class)
+    val whatsNew: String? = null
 )
 
 @Serializable
