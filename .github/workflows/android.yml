@@ -28,12 +28,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Decode release keystore (if configured)
-        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/updroid-release.jks"
-          echo "UPDROID_KEYSTORE_PATH=${{ runner.temp }}/updroid-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/updroid-release.jks"
+            echo "UPDROID_KEYSTORE_PATH=${{ runner.temp }}/updroid-release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
