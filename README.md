@@ -1,56 +1,87 @@
+<div align="center">
+
+<img src="docs/logo.svg" alt="UpDroid Logo" width="128" height="128" />
+
 # UpDroid
 
+**Fast, modern, open-source Android app updater built from scratch with Jetpack Compose & Material 3 Expressive.**
+
 [![Android CI & Release](https://github.com/balalev/UpDroid/actions/workflows/android.yml/badge.svg)](https://github.com/balalev/UpDroid/actions/workflows/android.yml)
+[![Latest Release](https://img.shields.io/github/v/release/balalev/UpDroid?color=3DDC84)](https://github.com/balalev/UpDroid/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-3DDC84.svg)](LICENSE)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031)-3DDC84.svg)](https://developer.android.com)
 
-A fast, modern, open-source Android app updater built from scratch with **Jetpack Compose**, **Material 3 Expressive**, **Navigation 3**, and **Kotlin Coroutines**.
+</div>
 
-UpDroid checks for updates across multiple independent repositories in parallel, streams results in real time, verifies APK signing certificates before installing, and adapts seamlessly from phones to tablets and foldables.
+---
 
-## Features
+UpDroid scans your installed apps across **7 independent sources in parallel**, streams available updates in real time as each source finishes, verifies APK signing certificates before installing, and adapts smoothly from phones to tablets and foldables.
 
-- **Parallel Update Engine** — Queries all enabled sources concurrently and streams updates as each source completes.
-- **7 Built-in Sources**:
-  - **F-Droid** & **IzzyOnDroid** (`index-v2.json` with HTTP ETag + local disk cache for near-instant checks and search)
-  - **GitHub Releases** & **GitLab Releases** (REST APIs, ABI-aware asset selection, custom repo linking, optional GitHub PAT)
-  - **Aptoide** (WebServices v7 API)
-  - **APKPure** & **APKMirror** (strict package/name verification, pre-release filtering, and browser fallback)
-- **Material 3 Expressive UI** — `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation bar, `SplitButtonLayout`, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, `ContainedLoadingIndicator`, and Material You dynamic colors.
-- **Adaptive Layout** — Floating pill navigation on phones, `NavigationRail` on tablets & landscape phones, adaptive multi-column grids, and full state preservation across rotation.
-- **Modern PackageInstaller & Shizuku** — Supports single `.apk` and split `.apks`/`.xapk` archives, Android 12+ `USER_ACTION_NOT_REQUIRED`, optional **Shizuku** silent installation (rootless), and download cancellation.
-- **APK Signature Verification** — Compares SHA-256 signing certificates before installing an update to prevent incompatible installs.
-- **Background Checks & Notifications** — Configurable WorkManager periodic checks (6h / 12h / 24h / Off) with Wi-Fi-only option.
-- **JSON Backup Export / Import** — Save and restore sources, ignored apps/versions, and custom repositories via Android SAF.
-- **Multilingual** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português).
+## Highlights
+
+- **Parallel Streaming Update Engine** — Queries all enabled sources concurrently with local `index-v2.json` + HTTP ETag caching for F-Droid and IzzyOnDroid.
+- **Material 3 Expressive UI** — Built on `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation, `SplitButtonLayout`, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, `ContainedLoadingIndicator`, and Material You dynamic colors.
+- **Adaptive Phone, Landscape & Tablet Layouts** — Floating pill dock on compact phones, left-side `NavigationRail` on tablets & landscape phones, adaptive multi-column grids, and full state preservation across rotation.
+- **Modern PackageInstaller + Shizuku** — Installs single `.apk` and split `.apks`/`.xapk` bundles using Android's Session API (`USER_ACTION_NOT_REQUIRED` on Android 12+), with optional rootless **Shizuku** silent installation and live download cancellation.
+- **APK Signature Verification** — Checks SHA-256 signing certificates before installing updates to block mismatched or incompatible APKs.
+- **Pre-Release Filtering** — Filters out alpha, beta, canary, dev, and RC builds by default (optional toggle in Settings).
+- **Background Checks & Notifications** — Configurable WorkManager periodic checks (6h / 12h / 24h / Off) with Wi-Fi-only constraint.
+- **JSON Backup Export / Import** — Export and restore enabled sources, ignored apps/versions, and custom repositories via Android Storage Access Framework (zero storage permissions required).
+- **4 Languages Included** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português).
+
+## Supported Sources
+
+| Source | Update Checks | App Search | Direct APK Download | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **F-Droid** | ✅ | ✅ | ✅ | Official `index-v2.json` with ETag & local cache |
+| **IzzyOnDroid** | ✅ | ✅ | ✅ | Community F-Droid repo with fast updates |
+| **GitHub Releases** | ✅ | ✅ | ✅ | Built-in catalog + custom repo linking + optional PAT |
+| **GitLab Releases** | ✅ | ✅ | ✅ | Built-in catalog + custom project linking |
+| **Aptoide** | ✅ | ✅ | ✅ | Public WebServices v7 API |
+| **APKPure** | ✅ | ✅ | ✅ | Strict package validation + browser fallback |
+| **APKMirror** | ✅ | ✅ | 🌐 | Verified catalog with browser release link |
 
 ## Screenshots
 
-| Updates | Search | Apps | App Details | Settings |
-| :---: | :---: | :---: | :---: | :---: |
-| ![Updates](docs/screenshots/updates.png) | ![Search](docs/screenshots/search.png) | ![Apps](docs/screenshots/apps.png) | ![Details](docs/screenshots/details.png) | ![Settings](docs/screenshots/settings.png) |
+### Light Mode
+
+| Updates | Search | Apps | Settings |
+| :---: | :---: | :---: | :---: |
+| ![Updates Light](docs/screenshots/light_updates.png) | ![Search Light](docs/screenshots/light_search.png) | ![Apps Light](docs/screenshots/light_apps.png) | ![Settings Light](docs/screenshots/light_settings.png) |
+
+### Dark Mode
+
+| Updates | Apps | App Details | Settings |
+| :---: | :---: | :---: | :---: |
+| ![Updates Dark](docs/screenshots/dark_updates.png) | ![Apps Dark](docs/screenshots/dark_apps.png) | ![App Details Dark](docs/screenshots/dark_details.png) | ![Settings Dark](docs/screenshots/dark_settings.png) |
 
 ## Installation
 
-Download the latest APK from the [GitHub Releases](https://github.com/balalev/UpDroid/releases) page, or build from source.
+1. Download the latest signed `UpDroid-v*.apk` from [**GitHub Releases**](https://github.com/balalev/UpDroid/releases/latest).
+2. Install the APK on your Android 12+ device.
+3. *(Optional)* To enable silent updates for apps originally installed from other sources, install and start [**Shizuku**](https://shizuku.rikka.app/), then enable **Shizuku silent install** in UpDroid **Settings**.
 
-## Requirements
+UpDroid also supports **self-updating** directly from GitHub Releases!
 
-- Android 12+ (`minSdk = 31`)
-- Built with AGP 9.5, Kotlin 2.5, Compose BOM `2026.12.00`, Material 3 `1.5.0`, Navigation 3 `1.2.2`, Shizuku `13.1.5`
+## Tech Stack
+
+- **Kotlin 2.5** & **Coroutines / Flow**
+- **Jetpack Compose** (`compose-bom:2026.12.00`) & **Material 3 Expressive** (`1.5.0`)
+- **Jetpack Navigation 3** (`1.2.2`)
+- **OkHttp 5.5**, **Kotlinx Serialization 1.13**, **Coil 3.7**, **Jsoup 1.24**
+- **DataStore Preferences**, **WorkManager**, **Shizuku API 13.1.5**
+- **AGP 9.5** with R8 optimization (`minSdk = 31`, `compileSdk = 37.1`, `targetSdk = 37`)
 
 ## Building from Source
 
 ```bash
+# Run unit tests & build Debug APK
 ./gradlew testDebugUnitTest assembleDebug
-```
 
-For an R8-optimized release build:
-
-```bash
+# Build R8-optimized Release APK
 ./gradlew assembleRelease
 ```
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+UpDroid is open-source software licensed under the [Apache License 2.0](LICENSE).

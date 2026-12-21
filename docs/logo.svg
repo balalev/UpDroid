@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 108 108">
+  <circle cx="54" cy="54" r="50" fill="#3DDC84" />
+  <!-- Android mascot antennae -->
+  <line x1="45" y1="35" x2="40" y2="27" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="63" y1="35" x2="68" y2="27" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" />
+  <!-- Android mascot head -->
+  <path d="M35,51 C35,40.5 43.5,33 54,33 C64.5,33 73,40.5 73,51 Z" fill="#FFFFFF" />
+  <!-- Android mascot eyes -->
+  <circle cx="45" cy="42.5" r="2.6" fill="#3DDC84" />
+  <circle cx="63" cy="42.5" r="2.6" fill="#3DDC84" />
+  <!-- Android mascot body -->
+  <path d="M35,54 L73,54 L73,74 C73,77.8 69.8,81 66,81 L42,81 C38.2,81 35,77.8 35,74 Z" fill="#FFFFFF" />
+  <!-- Crisp upward arrow on chest -->
+  <path d="M54,75 L54,60 M47,66 L54,59 L61,66" fill="none" stroke="#3DDC84" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
