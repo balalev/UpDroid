@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,16 +19,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -75,23 +81,64 @@ import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.ui.components.ExpressiveSearchBar
 import com.balalev.updroid.ui.components.InstalledAppIcon
 
-private enum class AppsFilter(@StringRes val labelRes: Int) {
+enum class AppsFilter(@StringRes val labelRes: Int) {
     ALL(R.string.apps_filter_all),
     ACTIVE(R.string.apps_filter_active),
-    IGNORED(R.string.apps_filter_ignored)
+    IGNORED(R.string.apps_filter_ignored),
+    LINKED(R.string.apps_filter_linked),
+    SYSTEM(R.string.apps_filter_system)
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+enum class AppsSortOrder(@StringRes val labelRes: Int) {
+    NAME(R.string.apps_sort_name),
+    RECENTLY_UPDATED(R.string.apps_sort_recent)
+}
+
+object AppsListFilter {
+    fun filterAndSort(
+        apps: List<InstalledApp>,
+        ignoredPackages: Set<String>,
+        linkedPackages: Set<String>,
+        query: String,
+        filter: AppsFilter,
+        sortOrder: AppsSortOrder
+    ): List<InstalledApp> {
+        val q = query.trim().lowercase()
+        val filtered = apps.filter { app ->
+            val matchesFilter = when (filter) {
+                AppsFilter.ALL -> true
+                AppsFilter.ACTIVE -> app.packageName !in ignoredPackages
+                AppsFilter.IGNORED -> app.packageName in ignoredPackages
+                AppsFilter.LINKED -> app.packageName in linkedPackages
+                AppsFilter.SYSTEM -> app.isSystemApp
+            }
+            val matchesQuery = q.isEmpty() ||
+                app.name.lowercase().contains(q) ||
+                app.packageName.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+        return when (sortOrder) {
+            AppsSortOrder.NAME -> filtered.sortedBy { it.name.lowercase() }
+            AppsSortOrder.RECENTLY_UPDATED -> filtered.sortedByDescending { it.lastUpdateTime }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppsScreen(
     installedApps: List<InstalledApp>,
     ignoredPackages: Set<String>,
+    linkedPackages: Set<String> = emptySet(),
+    pinnedAppSources: Map<String, SourceId> = emptyMap(),
     extraBottomPadding: Dp = 0.dp,
     onToggleIgnore: (String) -> Unit,
     onLinkRepo: (packageName: String, sourceId: SourceId, repoPath: String) -> Unit,
+    onPinSource: (packageName: String, sourceId: SourceId?) -> Unit = { _, _ -> },
     onLoadSignature: suspend (String) -> String?,
     onOpenApp: (String) -> Unit,
     onOpenAppSystemSettings: (String) -> Unit,
+    onExportApk: (InstalledApp) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val packageManager = LocalContext.current.packageManager
@@ -99,22 +146,19 @@ fun AppsScreen(
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var filterQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(AppsFilter.ALL) }
+    var sortOrder by rememberSaveable { mutableStateOf(AppsSortOrder.NAME) }
     var repoDialogApp by remember { mutableStateOf<InstalledApp?>(null) }
     var detailsApp by remember { mutableStateOf<InstalledApp?>(null) }
 
-    val filteredApps = remember(installedApps, ignoredPackages, filterQuery, selectedFilter) {
-        val q = filterQuery.trim().lowercase()
-        installedApps.filter { app ->
-            val matchesFilter = when (selectedFilter) {
-                AppsFilter.ALL -> true
-                AppsFilter.ACTIVE -> app.packageName !in ignoredPackages
-                AppsFilter.IGNORED -> app.packageName in ignoredPackages
-            }
-            val matchesQuery = q.isEmpty() ||
-                app.name.lowercase().contains(q) ||
-                app.packageName.lowercase().contains(q)
-            matchesFilter && matchesQuery
-        }
+    val filteredApps = remember(installedApps, ignoredPackages, linkedPackages, filterQuery, selectedFilter, sortOrder) {
+        AppsListFilter.filterAndSort(
+            apps = installedApps,
+            ignoredPackages = ignoredPackages,
+            linkedPackages = linkedPackages,
+            query = filterQuery,
+            filter = selectedFilter,
+            sortOrder = sortOrder
+        )
     }
 
     Column(
@@ -138,6 +182,30 @@ fun AppsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            },
+            actions = {
+                FilledTonalButton(
+                    onClick = {
+                        sortOrder = if (sortOrder == AppsSortOrder.NAME) {
+                            AppsSortOrder.RECENTLY_UPDATED
+                        } else {
+                            AppsSortOrder.NAME
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(end = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(sortOrder.labelRes),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         )
 
@@ -149,31 +217,28 @@ fun AppsScreen(
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AppsFilter.entries.forEachIndexed { index, filter ->
+            items(
+                items = AppsFilter.entries,
+                key = { it.name },
+                contentType = { "apps_filter_chip" }
+            ) { filter ->
                 ToggleButton(
                     checked = selectedFilter == filter,
                     onCheckedChange = { if (it) selectedFilter = filter },
-                    modifier = Modifier.weight(1f),
                     colors = ToggleButtonDefaults.colors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        AppsFilter.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    }
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = stringResource(filter.labelRes),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                 }
             }
@@ -329,6 +394,32 @@ fun AppsScreen(
                     monospace = true
                 )
 
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.apps_details_pinned_source),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                val currentPin = pinnedAppSources[app.packageName]
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = currentPin == null,
+                        onClick = { onPinSource(app.packageName, null) },
+                        label = { Text(stringResource(R.string.apps_source_auto)) }
+                    )
+                    for (src in SourceId.entries) {
+                        FilterChip(
+                            selected = currentPin == src,
+                            onClick = { onPinSource(app.packageName, src) },
+                            label = { Text(src.displayName) }
+                        )
+                    }
+                }
+
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -391,6 +482,18 @@ fun AppsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        detailsApp = null
+                        onExportApk(app)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_export_apk))
                 }
             }
         }

@@ -1,12 +1,13 @@
 package com.balalev.updroid.domain
 
 import android.os.Build
-import com.balalev.updroid.data.InstalledAppsRepository
+import com.balalev.updroid.data.InstalledAppsProvider
 import com.balalev.updroid.data.prefs.UserSettings
 import com.balalev.updroid.data.source.AppSource
 import com.balalev.updroid.data.source.FDroidRepoSource
 import com.balalev.updroid.data.source.SourceContext
 import com.balalev.updroid.domain.model.AppUpdate
+import com.balalev.updroid.domain.model.CustomFDroidRepo
 import com.balalev.updroid.domain.model.SearchResult
 import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.domain.model.SourceScanStatus
@@ -29,9 +30,10 @@ data class SearchSnapshot(
 )
 
 class UpdateEngine(
-    private val installedAppsRepo: InstalledAppsRepository,
+    private val installedAppsRepo: InstalledAppsProvider,
     private val sources: List<AppSource>,
-    private val cacheDir: File
+    private val cacheDir: File,
+    private val customFDroidSourceFactory: (CustomFDroidRepo) -> AppSource? = { null }
 ) {
 
     fun scanForUpdates(
@@ -39,7 +41,11 @@ class UpdateEngine(
         forceRefreshCache: Boolean = false
     ): Flow<ScanSnapshot> = channelFlow {
         val activeSources = sources.filter { it.sourceId in settings.enabledSources }
-        if (activeSources.isEmpty()) {
+        val customSources = settings.customFDroidRepos
+            .filter { it.enabled && it.url.isNotBlank() }
+            .mapNotNull { customFDroidSourceFactory(it) }
+
+        if (activeSources.isEmpty() && customSources.isEmpty()) {
             send(ScanSnapshot(updates = emptyList(), sourceStatuses = emptyList(), isScanning = false))
             return@channelFlow
         }
@@ -61,7 +67,11 @@ class UpdateEngine(
         val statuses = activeSources.associate {
             it.sourceId to SourceScanStatus(sourceId = it.sourceId, isRunning = true)
         }.toMutableMap()
+        if (customSources.isNotEmpty() && SourceId.FDROID !in statuses) {
+            statuses[SourceId.FDROID] = SourceScanStatus(sourceId = SourceId.FDROID, isRunning = true)
+        }
         val collectedUpdates = mutableListOf<AppUpdate>()
+        var remainingCustom = customSources.size
 
         send(
             ScanSnapshot(
@@ -79,15 +89,21 @@ class UpdateEngine(
                 mutex.withLock {
                     val found = result.getOrDefault(emptyList())
                         .filterNot { it.ignoreVersionKey in settings.ignoredVersions }
+                        .filter { update ->
+                            val pinned = settings.pinnedAppSources[update.packageName]
+                            pinned == null || pinned == update.sourceId
+                        }
                     collectedUpdates.addAll(found)
+                    val prev = statuses[source.sourceId]
+                    val stillWaitingCustom = source.sourceId == SourceId.FDROID && remainingCustom > 0
                     statuses[source.sourceId] = SourceScanStatus(
                         sourceId = source.sourceId,
-                        isRunning = false,
-                        foundCount = found.size,
-                        error = result.exceptionOrNull()?.localizedMessage
+                        isRunning = stillWaitingCustom,
+                        foundCount = (prev?.foundCount ?: 0) + found.size,
+                        error = result.exceptionOrNull()?.message
                     )
-                    val merged = deduplicateUpdates(collectedUpdates)
-                    val stillScanning = statuses.values.any { it.isRunning }
+                    val merged = deduplicateUpdates(collectedUpdates, settings.sourcePriority)
+                    val stillScanning = statuses.values.any { it.isRunning } || remainingCustom > 0
                     send(
                         ScanSnapshot(
                             updates = merged,
@@ -98,7 +114,43 @@ class UpdateEngine(
                 }
             }
         }
-        jobs.forEach { it.join() }
+
+        val customJobs = customSources.map { customSource ->
+            launch {
+                val result = runCatching {
+                    customSource.checkUpdates(installedApps, sourceContext)
+                }
+                mutex.withLock {
+                    remainingCustom -= 1
+                    val found = result.getOrDefault(emptyList())
+                        .filterNot { it.ignoreVersionKey in settings.ignoredVersions }
+                        .filter { update ->
+                            val pinned = settings.pinnedAppSources[update.packageName]
+                            pinned == null || pinned == update.sourceId
+                        }
+                    collectedUpdates.addAll(found)
+                    val prev = statuses[SourceId.FDROID]
+                    val mainFDroidStillRunning = activeSources.any { it.sourceId == SourceId.FDROID } &&
+                        (prev?.isRunning == true) && remainingCustom > 0
+                    statuses[SourceId.FDROID] = SourceScanStatus(
+                        sourceId = SourceId.FDROID,
+                        isRunning = remainingCustom > 0 || mainFDroidStillRunning,
+                        foundCount = (prev?.foundCount ?: 0) + found.size,
+                        error = prev?.error
+                    )
+                    val merged = deduplicateUpdates(collectedUpdates, settings.sourcePriority)
+                    val stillScanning = statuses.values.any { it.isRunning } || remainingCustom > 0
+                    send(
+                        ScanSnapshot(
+                            updates = merged,
+                            sourceStatuses = statuses.values.toList(),
+                            isScanning = stillScanning
+                        )
+                    )
+                }
+            }
+        }
+        (jobs + customJobs).forEach { it.join() }
     }
 
     fun searchApps(
@@ -112,7 +164,13 @@ class UpdateEngine(
             return@channelFlow
         }
 
-        val activeSources = sources.filter { it.sourceId in selectedSources }
+        val activeSources = sources.filter { it.sourceId in selectedSources }.toMutableList()
+        if (SourceId.FDROID in selectedSources) {
+            settings.customFDroidRepos
+                .filter { it.enabled && it.url.isNotBlank() }
+                .mapNotNull { customFDroidSourceFactory(it) }
+                .let { activeSources.addAll(it) }
+        }
         if (activeSources.isEmpty()) {
             send(SearchSnapshot(results = emptyList(), isSearching = false))
             return@channelFlow
@@ -166,25 +224,57 @@ class UpdateEngine(
         File(cacheDir, "indices").deleteRecursively()
     }
 
-    private fun deduplicateUpdates(updates: List<AppUpdate>): List<AppUpdate> {
-        return updates
-            .groupBy { it.packageName }
-            .values
-            .map { candidates ->
-                candidates.reduce { best, candidate ->
-                    val candidateIsNewer = VersionComparator.isNewer(
-                        installedVersionCode = best.newVersionCode,
-                        installedVersionName = best.newVersionName,
-                        remoteVersionCode = candidate.newVersionCode,
-                        remoteVersionName = candidate.newVersionName
-                    )
-                    when {
-                        candidateIsNewer -> candidate
-                        best.downloadUrl == null && candidate.downloadUrl != null -> candidate
-                        else -> best
+    fun calculateCacheSizeBytes(): Long = calculateDirectorySize(File(cacheDir, "apks")) +
+        calculateDirectorySize(File(cacheDir, "indices"))
+
+    companion object {
+        const val SELF_PACKAGE_NAME = "com.balalev.updroid"
+
+        fun calculateDirectorySize(dir: File): Long {
+            if (!dir.exists()) return 0L
+            return dir.walkTopDown()
+                .filter { it.isFile }
+                .sumOf { it.length() }
+        }
+
+        fun deduplicateUpdates(
+            updates: List<AppUpdate>,
+            sourcePriority: List<SourceId> = SourceId.entries
+        ): List<AppUpdate> {
+            val priorityRank = sourcePriority.withIndex().associate { it.value to it.index }
+            return updates
+                .groupBy { it.packageName }
+                .values
+                .map { candidates ->
+                    candidates.reduce { best, candidate ->
+                        val candidateIsNewer = VersionComparator.isNewer(
+                            installedVersionCode = best.newVersionCode,
+                            installedVersionName = best.newVersionName,
+                            remoteVersionCode = candidate.newVersionCode,
+                            remoteVersionName = candidate.newVersionName
+                        )
+                        val bestIsNewer = VersionComparator.isNewer(
+                            installedVersionCode = candidate.newVersionCode,
+                            installedVersionName = candidate.newVersionName,
+                            remoteVersionCode = best.newVersionCode,
+                            remoteVersionName = best.newVersionName
+                        )
+                        val bestRank = priorityRank[best.sourceId] ?: Int.MAX_VALUE
+                        val candidateRank = priorityRank[candidate.sourceId] ?: Int.MAX_VALUE
+                        when {
+                            candidateIsNewer -> candidate
+                            bestIsNewer -> best
+                            best.downloadUrl == null && candidate.downloadUrl != null -> candidate
+                            candidate.downloadUrl == null && best.downloadUrl != null -> best
+                            candidateRank < bestRank -> candidate
+                            else -> best
+                        }
                     }
                 }
-            }
-            .sortedBy { it.appName.lowercase() }
+                .sortedWith(
+                    compareByDescending<AppUpdate> { it.packageName == SELF_PACKAGE_NAME }
+                        .thenBy { it.appName.lowercase() }
+                )
+        }
     }
 }

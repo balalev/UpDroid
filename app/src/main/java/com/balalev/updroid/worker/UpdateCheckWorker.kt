@@ -9,7 +9,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.balalev.updroid.UpDroidApplication
+import com.balalev.updroid.domain.model.AppUpdate
 import com.balalev.updroid.domain.model.BackgroundInterval
+import com.balalev.updroid.domain.model.UpdateHistoryEntry
+import com.balalev.updroid.widget.UpDroidWidgetUpdater
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import java.util.concurrent.TimeUnit
@@ -29,8 +32,64 @@ class UpdateCheckWorker(
                 .scanForUpdates(settings = settings, forceRefreshCache = false)
                 .last()
 
-            if (finalSnapshot.updates.isNotEmpty()) {
-                NotificationHelper.showUpdatesNotification(applicationContext, finalSnapshot.updates)
+            val updates = finalSnapshot.updates
+            val autoUpdated = mutableListOf<AppUpdate>()
+            val remainingUpdates = mutableListOf<AppUpdate>()
+
+            val canAutoUpdate = settings.useShizuku &&
+                settings.autoUpdateWithShizuku &&
+                container.apkInstaller.isShizukuReady()
+
+            if (canAutoUpdate && updates.isNotEmpty()) {
+                for (update in updates) {
+                    val downloadUrl = update.downloadUrl
+                    if (downloadUrl.isNullOrBlank()) {
+                        remainingUpdates += update
+                        continue
+                    }
+                    val ok = runCatching {
+                        val file = container.apkDownloader.download(
+                            url = downloadUrl,
+                            packageName = update.packageName,
+                            isSplitArchive = update.isSplitArchive
+                        ) { _, _, _ -> }
+                        container.apkInstaller.installApkFile(
+                            file = file,
+                            packageName = update.packageName,
+                            useShizuku = true
+                        )
+                    }.isSuccess
+
+                    if (ok) {
+                        autoUpdated += update
+                        container.preferencesRepository.addHistoryEntry(
+                            UpdateHistoryEntry(
+                                packageName = update.packageName,
+                                appName = update.appName,
+                                fromVersion = update.currentVersionName,
+                                toVersion = update.newVersionName,
+                                sourceId = update.sourceId,
+                                timestampMillis = System.currentTimeMillis(),
+                                autoInstalled = true
+                            )
+                        )
+                    } else {
+                        remainingUpdates += update
+                    }
+                }
+            } else {
+                remainingUpdates.addAll(updates)
+            }
+
+            runCatching {
+                UpDroidWidgetUpdater.pushUpdates(applicationContext, remainingUpdates)
+            }
+
+            if (autoUpdated.isNotEmpty()) {
+                NotificationHelper.showAutoUpdatedNotification(applicationContext, autoUpdated)
+            }
+            if (remainingUpdates.isNotEmpty()) {
+                NotificationHelper.showUpdatesNotification(applicationContext, remainingUpdates)
             }
             Result.success()
         } catch (_: Exception) {
@@ -41,7 +100,11 @@ class UpdateCheckWorker(
 
 class UpdateWorkScheduler(private val context: Context) {
 
-    fun schedule(interval: BackgroundInterval, wifiOnly: Boolean) {
+    fun schedule(
+        interval: BackgroundInterval,
+        wifiOnly: Boolean,
+        requireCharging: Boolean = false
+    ) {
         val workManager = WorkManager.getInstance(context)
         if (interval == BackgroundInterval.OFF || interval.hours <= 0L) {
             workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
@@ -53,6 +116,7 @@ class UpdateWorkScheduler(private val context: Context) {
                 if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
             )
             .setRequiresBatteryNotLow(true)
+            .setRequiresCharging(requireCharging)
             .build()
 
         val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(

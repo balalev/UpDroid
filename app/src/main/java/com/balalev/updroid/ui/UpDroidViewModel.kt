@@ -1,6 +1,8 @@
 package com.balalev.updroid.ui
 
 import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -16,9 +18,11 @@ import com.balalev.updroid.domain.model.SearchResult
 import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.domain.model.ThemeMode
 import com.balalev.updroid.domain.model.TrackedRepo
+import com.balalev.updroid.domain.model.UpdateHistoryEntry
 import com.balalev.updroid.installer.InstallEventBus
 import com.balalev.updroid.installer.ShizukuStatus
 import com.balalev.updroid.installer.SignatureMismatchException
+import com.balalev.updroid.widget.UpDroidWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +51,13 @@ class UpDroidViewModel(
             initialValue = UserSettings()
         )
 
+    val updateHistory: StateFlow<List<UpdateHistoryEntry>> = container.preferencesRepository.updateHistoryFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
     private val _scanSnapshot = MutableStateFlow(ScanSnapshot(isScanning = true))
     val scanSnapshot: StateFlow<ScanSnapshot> = _scanSnapshot.asStateFlow()
 
@@ -68,17 +79,22 @@ class UpDroidViewModel(
     private val _shizukuStatus = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
     val shizukuStatus: StateFlow<ShizukuStatus> = _shizukuStatus.asStateFlow()
 
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
+
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var scanJob: Job? = null
     private var searchJob: Job? = null
     private val activeDownloads = mutableMapOf<String, Job>()
+    private val pendingHistoryMeta = mutableMapOf<String, UpdateHistoryEntry>()
 
     init {
         observeInstallEvents()
         refreshShizukuStatus()
         refreshInstalledApps()
+        refreshCacheSize()
         scanForUpdates(forceRefreshCache = false)
     }
 
@@ -92,10 +108,18 @@ class UpDroidViewModel(
                     }
                     PackageInstaller.STATUS_SUCCESS -> {
                         updateInstallState(pkg, InstallTaskState.Success)
+                        pendingHistoryMeta.remove(pkg)?.let { entry ->
+                            container.preferencesRepository.addHistoryEntry(
+                                entry.copy(timestampMillis = System.currentTimeMillis())
+                            )
+                        }
                         _scanSnapshot.update { snap ->
                             snap.copy(updates = snap.updates.filterNot { it.packageName == pkg })
                         }
                         refreshInstalledApps()
+                        runCatching {
+                            UpDroidWidgetUpdater.pushUpdates(container.appContext, _scanSnapshot.value.updates)
+                        }
                         _events.tryEmit(UiEvent.ShowMessage("Sikeres telepítés: $pkg"))
                     }
                     PackageInstaller.STATUS_FAILURE_ABORTED -> {
@@ -130,6 +154,12 @@ class UpDroidViewModel(
                 forceRefreshCache = forceRefreshCache
             ).collect { snapshot ->
                 _scanSnapshot.value = snapshot
+                if (!snapshot.isScanning) {
+                    refreshCacheSize()
+                    runCatching {
+                        UpDroidWidgetUpdater.pushUpdates(container.appContext, snapshot.updates)
+                    }
+                }
             }
         }
     }
@@ -153,7 +183,87 @@ class UpDroidViewModel(
     }
 
     fun executeSearchNow() {
+        val q = _searchQuery.value.trim()
+        if (q.length >= 2) {
+            viewModelScope.launch {
+                container.preferencesRepository.addRecentSearch(q)
+            }
+        }
         triggerSearch(debounced = false)
+    }
+
+    fun selectRecentSearch(query: String) {
+        _searchQuery.value = query
+        executeSearchNow()
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch {
+            container.preferencesRepository.clearRecentSearches()
+        }
+    }
+
+    fun setPinnedAppSource(packageName: String, sourceId: SourceId?) {
+        viewModelScope.launch {
+            container.preferencesRepository.setPinnedAppSource(packageName, sourceId)
+            scanForUpdates(forceRefreshCache = false)
+        }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            _cacheSizeBytes.value = withContext(Dispatchers.IO) {
+                container.updateEngine.calculateCacheSizeBytes()
+            }
+        }
+    }
+
+    fun installLocalApkUri(uri: Uri) {
+        val canUseShizuku = settings.value.useShizuku && container.apkInstaller.isShizukuReady()
+        if (!canUseShizuku && !container.apkInstaller.canRequestPackageInstalls()) {
+            _events.tryEmit(UiEvent.RequestInstallPermission)
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                val copiedFile = withContext(Dispatchers.IO) {
+                    val resolver = container.appContext.contentResolver
+                    var displayName = "local_package.apk"
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            cursor.getString(0)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                        }
+                    }
+                    val ext = when {
+                        displayName.endsWith(".apks", true) -> "apks"
+                        displayName.endsWith(".xapk", true) -> "xapk"
+                        else -> "apk"
+                    }
+                    val dir = java.io.File(container.appContext.cacheDir, "apks").apply { mkdirs() }
+                    val target = java.io.File(dir, "local_${System.currentTimeMillis()}.$ext")
+                    resolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error("Cannot read selected file")
+                    target
+                }
+                val pkgName = withContext(Dispatchers.IO) {
+                    if (copiedFile.extension.equals("apk", ignoreCase = true)) {
+                        @Suppress("DEPRECATION")
+                        container.appContext.packageManager
+                            .getPackageArchiveInfo(copiedFile.absolutePath, 0)
+                            ?.packageName
+                            ?: "local.apk"
+                    } else {
+                        "local.split"
+                    }
+                }
+                val useShizuku = container.preferencesRepository.settingsFlow.first().useShizuku
+                container.apkInstaller.installApkFile(copiedFile, pkgName, useShizuku = useShizuku)
+                refreshCacheSize()
+            }.onFailure { err ->
+                _events.tryEmit(UiEvent.ShowMessage(err.localizedMessage ?: "Local APK install error"))
+            }
+        }
     }
 
     private fun triggerSearch(debounced: Boolean) {
@@ -183,6 +293,14 @@ class UpDroidViewModel(
             update.externalPageUrl?.let { _events.tryEmit(UiEvent.OpenUrl(it)) }
             return
         }
+        pendingHistoryMeta[update.packageName] = UpdateHistoryEntry(
+            packageName = update.packageName,
+            appName = update.appName,
+            fromVersion = update.currentVersionName,
+            toVersion = update.newVersionName,
+            sourceId = update.sourceId,
+            timestampMillis = System.currentTimeMillis()
+        )
         startInstallFlow(
             packageName = update.packageName,
             downloadUrl = url,
@@ -196,6 +314,14 @@ class UpDroidViewModel(
             result.externalPageUrl?.let { _events.tryEmit(UiEvent.OpenUrl(it)) }
             return
         }
+        pendingHistoryMeta[result.packageName] = UpdateHistoryEntry(
+            packageName = result.packageName,
+            appName = result.name,
+            fromVersion = "",
+            toVersion = result.versionName,
+            sourceId = result.sourceId,
+            timestampMillis = System.currentTimeMillis()
+        )
         startInstallFlow(
             packageName = result.packageName,
             downloadUrl = url,
@@ -218,7 +344,61 @@ class UpDroidViewModel(
     fun setUseShizuku(enabled: Boolean) {
         viewModelScope.launch {
             container.preferencesRepository.setUseShizuku(enabled)
+            if (!enabled) {
+                container.preferencesRepository.setAutoUpdateWithShizuku(false)
+            }
+            val current = container.preferencesRepository.settingsFlow.first()
+            container.workScheduler.schedule(
+                interval = current.backgroundInterval,
+                wifiOnly = current.wifiOnlyBackground,
+                requireCharging = current.useShizuku && current.autoUpdateWithShizuku
+            )
             refreshShizukuStatus()
+        }
+    }
+
+    fun setAutoUpdateWithShizuku(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setAutoUpdateWithShizuku(enabled)
+            val current = container.preferencesRepository.settingsFlow.first()
+            container.workScheduler.schedule(
+                interval = current.backgroundInterval,
+                wifiOnly = current.wifiOnlyBackground,
+                requireCharging = current.useShizuku && enabled
+            )
+        }
+    }
+
+    fun moveSourcePriority(sourceId: SourceId, moveUp: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.moveSourcePriority(sourceId, moveUp)
+        }
+    }
+
+    fun addCustomFDroidRepo(name: String, url: String) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) return
+        viewModelScope.launch {
+            container.preferencesRepository.addCustomFDroidRepo(name, cleanUrl)
+            scanForUpdates(forceRefreshCache = false)
+        }
+    }
+
+    fun toggleCustomFDroidRepo(url: String, enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.toggleCustomFDroidRepo(url, enabled)
+        }
+    }
+
+    fun removeCustomFDroidRepo(url: String) {
+        viewModelScope.launch {
+            container.preferencesRepository.removeCustomFDroidRepo(url)
+        }
+    }
+
+    fun clearUpdateHistory() {
+        viewModelScope.launch {
+            container.preferencesRepository.clearHistory()
         }
     }
 
@@ -257,6 +437,62 @@ class UpDroidViewModel(
     fun cancelDownload(packageName: String) {
         activeDownloads.remove(packageName)?.cancel()
         updateInstallState(packageName, InstallTaskState.Idle)
+    }
+
+    fun saveUpdateApkToDownloads(update: AppUpdate) {
+        val url = update.downloadUrl ?: return
+        activeDownloads[update.packageName]?.cancel()
+        activeDownloads[update.packageName] = viewModelScope.launch {
+            updateInstallState(update.packageName, InstallTaskState.Downloading(0f, 0L, -1L))
+            try {
+                val file = container.apkDownloader.download(
+                    url = url,
+                    packageName = update.packageName,
+                    isSplitArchive = update.isSplitArchive
+                ) { progress, read, total ->
+                    updateInstallState(
+                        update.packageName,
+                        InstallTaskState.Downloading(progress, read, total)
+                    )
+                }
+                val fileName = com.balalev.updroid.installer.ApkExporter.buildSafeFileName(
+                    appName = update.appName,
+                    versionName = update.newVersionName,
+                    isSplitArchive = update.isSplitArchive
+                )
+                val savedPath = com.balalev.updroid.installer.ApkExporter.saveFileToDownloads(
+                    context = container.appContext,
+                    sourceFile = file,
+                    displayName = fileName
+                )
+                updateInstallState(update.packageName, InstallTaskState.Idle)
+                _events.tryEmit(UiEvent.ShowMessage("APK saved: $savedPath"))
+            } catch (e: CancellationException) {
+                updateInstallState(update.packageName, InstallTaskState.Idle)
+                throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "APK save error"
+                updateInstallState(update.packageName, InstallTaskState.Error(msg))
+                _events.tryEmit(UiEvent.ShowMessage(msg))
+            }
+        }
+    }
+
+    fun exportInstalledApk(app: InstalledApp) {
+        viewModelScope.launch {
+            runCatching {
+                com.balalev.updroid.installer.ApkExporter.exportInstalledAppApk(
+                    context = container.appContext,
+                    packageName = app.packageName,
+                    appName = app.name,
+                    versionName = app.versionName
+                )
+            }.onSuccess { savedPath ->
+                _events.tryEmit(UiEvent.ShowMessage("APK exported: $savedPath"))
+            }.onFailure { err ->
+                _events.tryEmit(UiEvent.ShowMessage(err.localizedMessage ?: "APK export error"))
+            }
+        }
     }
 
     suspend fun getAppSha256Signature(packageName: String): String? = withContext(Dispatchers.IO) {
@@ -405,16 +641,24 @@ class UpDroidViewModel(
     fun setBackgroundInterval(interval: BackgroundInterval) {
         viewModelScope.launch {
             container.preferencesRepository.setBackgroundInterval(interval)
-            val wifiOnly = container.preferencesRepository.settingsFlow.first().wifiOnlyBackground
-            container.workScheduler.schedule(interval, wifiOnly)
+            val current = container.preferencesRepository.settingsFlow.first()
+            container.workScheduler.schedule(
+                interval = interval,
+                wifiOnly = current.wifiOnlyBackground,
+                requireCharging = current.useShizuku && current.autoUpdateWithShizuku
+            )
         }
     }
 
     fun setWifiOnlyBackground(wifiOnly: Boolean) {
         viewModelScope.launch {
             container.preferencesRepository.setWifiOnlyBackground(wifiOnly)
-            val interval = container.preferencesRepository.settingsFlow.first().backgroundInterval
-            container.workScheduler.schedule(interval, wifiOnly)
+            val current = container.preferencesRepository.settingsFlow.first()
+            container.workScheduler.schedule(
+                interval = current.backgroundInterval,
+                wifiOnly = wifiOnly,
+                requireCharging = current.useShizuku && current.autoUpdateWithShizuku
+            )
         }
     }
 
@@ -423,6 +667,7 @@ class UpDroidViewModel(
             withContext(Dispatchers.IO) {
                 container.updateEngine.clearAllCaches()
             }
+            refreshCacheSize()
             _events.tryEmit(UiEvent.ShowMessage("Cache cleared"))
         }
     }

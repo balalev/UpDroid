@@ -61,6 +61,34 @@ data class TrackedRepo(
     val repoPath: String
 )
 
+@Serializable
+data class CustomFDroidRepo(
+    val name: String,
+    val url: String,
+    val enabled: Boolean = true
+) {
+    companion object {
+        val PRESETS: List<CustomFDroidRepo> = listOf(
+            CustomFDroidRepo("microG", "https://microg.org/fdroid/repo"),
+            CustomFDroidRepo("Guardian Project", "https://guardianproject.info/fdroid/repo"),
+            CustomFDroidRepo("Molly", "https://molly.im/fdroid/foss/fdroid/repo"),
+            CustomFDroidRepo("Cromite", "https://www.cromite.org/fdroid/repo"),
+            CustomFDroidRepo("Bitwarden", "https://mobileapp.bitwarden.com/fdroid/repo")
+        )
+    }
+}
+
+@Serializable
+data class UpdateHistoryEntry(
+    val packageName: String,
+    val appName: String,
+    val fromVersion: String,
+    val toVersion: String,
+    val sourceId: SourceId,
+    val timestampMillis: Long,
+    val autoInstalled: Boolean = false
+)
+
 data class InstalledApp(
     val packageName: String,
     val name: String,

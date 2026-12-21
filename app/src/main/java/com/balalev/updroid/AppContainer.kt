@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
 
     val json: Json = Json {
         ignoreUnknownKeys = true
@@ -65,7 +65,16 @@ class AppContainer(context: Context) {
     val updateEngine = UpdateEngine(
         installedAppsRepo = installedAppsRepository,
         sources = sources,
-        cacheDir = appContext.cacheDir
+        cacheDir = appContext.cacheDir,
+        customFDroidSourceFactory = { repo ->
+            FDroidRepoSource(
+                sourceId = SourceId.FDROID,
+                repoBaseUrl = repo.url,
+                cacheDir = appContext.cacheDir,
+                httpClient = httpClient,
+                json = json
+            )
+        }
     )
 
     val apkDownloader = ApkDownloader(

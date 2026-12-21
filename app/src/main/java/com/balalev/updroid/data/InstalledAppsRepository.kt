@@ -10,9 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
-class InstalledAppsRepository(private val context: Context) {
+interface InstalledAppsProvider {
+    suspend fun getInstalledApps(includeSystemApps: Boolean): List<InstalledApp>
+    fun getDeviceAbis(): List<String>
+}
 
-    suspend fun getInstalledApps(includeSystemApps: Boolean): List<InstalledApp> =
+class InstalledAppsRepository(private val context: Context) : InstalledAppsProvider {
+
+    override suspend fun getInstalledApps(includeSystemApps: Boolean): List<InstalledApp> =
         withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong()
@@ -85,5 +90,5 @@ class InstalledAppsRepository(private val context: Context) {
         return sha1Set to sha256Set
     }
 
-    fun getDeviceAbis(): List<String> = Build.SUPPORTED_ABIS.toList()
+    override fun getDeviceAbis(): List<String> = Build.SUPPORTED_ABIS.toList()
 }

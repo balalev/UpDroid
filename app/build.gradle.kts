@@ -42,6 +42,9 @@ android {
             }
             optimization {
                 enable = true
+                keepRules {
+                    file("proguard-rules.pro")
+                }
             }
         }
     }
@@ -80,6 +83,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

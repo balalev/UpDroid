@@ -19,15 +19,14 @@ UpDroid scans your installed apps across **7 independent sources in parallel**, 
 
 ## Highlights
 
-- **Parallel Streaming Update Engine** — Queries all enabled sources concurrently with local `index-v2.json` + HTTP ETag caching for F-Droid and IzzyOnDroid.
-- **Material 3 Expressive UI** — Built on `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation, `SplitButtonLayout`, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, `ContainedLoadingIndicator`, and Material You dynamic colors.
-- **Adaptive Phone, Landscape & Tablet Layouts** — Floating pill dock on compact phones, left-side `NavigationRail` on tablets & landscape phones, adaptive multi-column grids, and full state preservation across rotation.
-- **Modern PackageInstaller + Shizuku** — Installs single `.apk` and split `.apks`/`.xapk` bundles using Android's Session API (`USER_ACTION_NOT_REQUIRED` on Android 12+), with optional rootless **Shizuku** silent installation and live download cancellation.
-- **APK Signature Verification** — Checks SHA-256 signing certificates before installing updates to block mismatched or incompatible APKs.
-- **Pre-Release Filtering** — Filters out alpha, beta, canary, dev, and RC builds by default (optional toggle in Settings).
-- **Background Checks & Notifications** — Configurable WorkManager periodic checks (6h / 12h / 24h / Off) with Wi-Fi-only constraint.
-- **JSON Backup Export / Import** — Export and restore enabled sources, ignored apps/versions, and custom repositories via Android Storage Access Framework (zero storage permissions required).
-- **4 Languages Included** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português).
+- **Parallel Streaming Update Engine** — Queries all enabled sources concurrently with local `index-v2.json` + HTTP ETag caching, clickable source filter chips, customizable source priority, per-app pinned sources, GitHub rate-limit alerts, and self-updates pinned to the top.
+- **Custom F-Droid Repositories** — Add third-party F-Droid repos manually or via 1-click presets (**microG**, **Guardian Project**, **Molly**, **Cromite**, **Bitwarden**).
+- **Material 3 Expressive UI & Glance Widget** — Built on `MaterialExpressiveTheme`, `MotionScheme.expressive()`, floating pill navigation, `SplitButtonLayout`, connected `ToggleButton` groups, `LinearWavyProgressIndicator`, Markdown-formatted changelogs, and a resizable **Jetpack Glance Material You** home screen widget (2×1 pill to 3×3+ update list).
+- **Adaptive Phone, Landscape, Tablet & Desktop Layouts** — Floating pill dock on compact phones, left-side `NavigationRail` on tablets & landscape phones, adaptive grids, launcher **App Shortcuts**, and keyboard shortcuts (`Ctrl+R` refresh, `Ctrl+F` search).
+- **Modern PackageInstaller + Shizuku Auto-Updates** — Installs single `.apk` and split `.apks`/`.xapk` bundles (remote or local files), saves/exports APKs to `Downloads/UpDroid/`, and supports optional rootless **Shizuku** silent installation + automatic background updates while charging on Wi-Fi.
+- **Strict Signature & Version Verification** — Matches SHA-1 / SHA-256 signing certificates before offering or installing updates, blocks downgrades and multi-ABI version loops, and filters pre-releases by default.
+- **Update History, Recent Searches & Backup** — Chronological install history, quick recent search chips, live cache size indicator, and full JSON Backup Export/Import via SAF.
+- **4 Languages with In-App Switcher** — English, Hungarian (Magyar), German (Deutsch), and Portuguese (Português) selectable directly in Settings (Android 13+ `LocaleManager`).
 
 ## Supported Sources
 
@@ -67,7 +66,7 @@ UpDroid also supports **self-updating** directly from GitHub Releases!
 
 - **Kotlin 2.5** & **Coroutines / Flow**
 - **Jetpack Compose** (`compose-bom:2026.12.00`) & **Material 3 Expressive** (`1.5.0`)
-- **Jetpack Navigation 3** (`1.2.2`)
+- **Jetpack Navigation 3** (`1.2.2`) & **Jetpack Glance** (`1.2.0`)
 - **OkHttp 5.5**, **Kotlinx Serialization 1.13**, **Coil 3.7**, **Jsoup 1.24**
 - **DataStore Preferences**, **WorkManager**, **Shizuku API 13.1.5**
 - **AGP 9.5** with R8 optimization (`minSdk = 31`, `compileSdk = 37.1`, `targetSdk = 37`)

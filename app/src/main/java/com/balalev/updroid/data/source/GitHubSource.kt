@@ -19,6 +19,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 
+class GitHubRateLimitException : Exception(ERROR_CODE) {
+    companion object {
+        const val ERROR_CODE = "GITHUB_RATE_LIMIT"
+    }
+}
+
 class GitHubSource(
     private val httpClient: OkHttpClient,
     private val json: Json
@@ -155,11 +161,23 @@ class GitHubSource(
         if (token.isNotBlank()) {
             builder.header("Authorization", "Bearer $token")
         }
-        return runCatching {
+        return try {
             httpClient.newCall(builder.build()).execute().use { response ->
-                if (!response.isSuccessful) null else response.body.string()
+                val remaining = response.header("X-RateLimit-Remaining")
+                if (response.code == 429 || (response.code == 403 && remaining == "0")) {
+                    throw GitHubRateLimitException()
+                }
+                val body = response.body.string()
+                if (response.code == 403 && body.contains("rate limit", ignoreCase = true)) {
+                    throw GitHubRateLimitException()
+                }
+                if (!response.isSuccessful) null else body
             }
-        }.getOrNull()
+        } catch (e: GitHubRateLimitException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun buildRepoMap(context: SourceContext): Map<String, String> {

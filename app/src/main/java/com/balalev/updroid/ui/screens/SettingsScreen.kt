@@ -1,5 +1,6 @@
 package com.balalev.updroid.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,16 +21,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,8 +49,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ToggleButton
@@ -64,13 +75,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.balalev.updroid.BuildConfig
 import com.balalev.updroid.R
 import com.balalev.updroid.data.prefs.UserSettings
 import com.balalev.updroid.domain.model.BackgroundInterval
+import com.balalev.updroid.domain.model.CustomFDroidRepo
 import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.domain.model.ThemeMode
 import com.balalev.updroid.domain.model.TrackedRepo
 import com.balalev.updroid.installer.ShizukuStatus
+import com.balalev.updroid.ui.AppLanguage
+import com.balalev.updroid.ui.components.formatFileSize
 import com.balalev.updroid.ui.descriptionRes
 import com.balalev.updroid.ui.labelRes
 
@@ -83,14 +98,22 @@ import com.balalev.updroid.ui.labelRes
 fun SettingsScreen(
     settings: UserSettings,
     shizukuStatus: ShizukuStatus,
+    cacheSizeBytes: Long = 0L,
+    currentLanguage: AppLanguage = AppLanguage.SYSTEM,
     extraBottomPadding: Dp = 0.dp,
     onToggleSource: (SourceId, Boolean) -> Unit,
+    onMoveSourcePriority: (SourceId, Boolean) -> Unit = { _, _ -> },
+    onAddCustomFDroidRepo: (String, String) -> Unit = { _, _ -> },
+    onToggleCustomFDroidRepo: (String, Boolean) -> Unit = { _, _ -> },
+    onRemoveCustomFDroidRepo: (String) -> Unit = {},
     onUseShizukuChange: (Boolean) -> Unit,
+    onAutoUpdateWithShizukuChange: (Boolean) -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onRefreshShizukuStatus: () -> Unit,
     onRemoveTrackedRepo: (TrackedRepo) -> Unit,
     onSaveGithubToken: (String) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit,
     onShowSystemAppsChange: (Boolean) -> Unit,
     onIncludePreReleasesChange: (Boolean) -> Unit,
@@ -101,12 +124,18 @@ fun SettingsScreen(
     onImportBackup: () -> Unit,
     onClearIgnoredVersions: () -> Unit,
     onClearCache: () -> Unit,
+    onInstallLocalApk: () -> Unit = {},
+    onCheckSelfUpdate: () -> Unit = {},
+    onOpenProjectUrl: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var tokenInput by rememberSaveable(settings.githubToken) { mutableStateOf(settings.githubToken) }
     var tokenVisible by rememberSaveable { mutableStateOf(false) }
+    var showAddRepoDialog by rememberSaveable { mutableStateOf(false) }
+    var newRepoName by rememberSaveable { mutableStateOf("") }
+    var newRepoUrl by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -144,17 +173,24 @@ fun SettingsScreen(
             ) {
                 item(key = "section_sources", contentType = "settings_card") {
                     SettingsSectionCard(title = stringResource(R.string.settings_section_sources)) {
-                        SourceId.entries.forEachIndexed { index, source ->
+                        Text(
+                            text = stringResource(R.string.settings_source_priority_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val orderedSources = settings.sourcePriority
+                        orderedSources.forEachIndexed { index, source ->
                             val enabled = source in settings.enabledSources
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = source.displayName,
+                                        text = "${index + 1}. ${source.displayName}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -164,15 +200,88 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Spacer(Modifier.width(12.dp))
+                                IconButton(
+                                    onClick = { onMoveSourcePriority(source, true) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = stringResource(R.string.settings_move_up)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onMoveSourcePriority(source, false) },
+                                    enabled = index < orderedSources.lastIndex
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = stringResource(R.string.settings_move_down)
+                                    )
+                                }
                                 Switch(
                                     checked = enabled,
                                     onCheckedChange = { onToggleSource(source, it) }
                                 )
                             }
-                            if (index < SourceId.entries.lastIndex) {
+                            if (index < orderedSources.lastIndex) {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             }
+                        }
+                    }
+                }
+
+                item(key = "section_custom_repos", contentType = "settings_card") {
+                    SettingsSectionCard(title = stringResource(R.string.settings_section_custom_repos)) {
+                        Text(
+                            text = stringResource(R.string.settings_custom_repos_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (settings.customFDroidRepos.isNotEmpty()) {
+                            settings.customFDroidRepos.forEachIndexed { idx, repo ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = repo.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = repo.url,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = repo.enabled,
+                                        onCheckedChange = { onToggleCustomFDroidRepo(repo.url, it) }
+                                    )
+                                    IconButton(onClick = { onRemoveCustomFDroidRepo(repo.url) }) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = stringResource(R.string.settings_remove)
+                                        )
+                                    }
+                                }
+                                if (idx < settings.customFDroidRepos.lastIndex) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        FilledTonalButton(
+                            onClick = { showAddRepoDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_add_custom_repo))
                         }
                     }
                 }
@@ -185,6 +294,15 @@ fun SettingsScreen(
                             checked = settings.useShizuku,
                             onCheckedChange = onUseShizukuChange
                         )
+                        if (settings.useShizuku) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_shizuku_auto_title),
+                                subtitle = stringResource(R.string.settings_shizuku_auto_subtitle),
+                                checked = settings.autoUpdateWithShizuku,
+                                onCheckedChange = onAutoUpdateWithShizukuChange
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         val statusText = when (shizukuStatus) {
                             ShizukuStatus.READY -> stringResource(R.string.shizuku_status_ready)
@@ -300,6 +418,38 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         text = stringResource(mode.labelRes()),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.settings_language),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (lang in AppLanguage.entries) {
+                                ToggleButton(
+                                    checked = currentLanguage == lang,
+                                    onCheckedChange = { if (it) onLanguageChange(lang) },
+                                    colors = ToggleButtonDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = if (lang == AppLanguage.SYSTEM) {
+                                            stringResource(R.string.theme_system)
+                                        } else {
+                                            lang.nativeLabel
+                                        },
                                         maxLines = 1
                                     )
                                 }
@@ -459,17 +609,130 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
+                            onClick = onInstallLocalApk,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_install_local_apk))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val cacheLabel = formatFileSize(cacheSizeBytes) ?: "0 B"
+                        OutlinedButton(
                             onClick = onClearCache,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_clear_cache))
+                            Text(stringResource(R.string.settings_clear_cache_with_size, cacheLabel))
+                        }
+                    }
+                }
+
+                item(key = "section_about", contentType = "settings_card") {
+                    SettingsSectionCard(title = stringResource(R.string.settings_section_about)) {
+                        Text(
+                            text = "UpDroid v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.settings_about_device_info,
+                                Build.SUPPORTED_ABIS.joinToString(", "),
+                                Build.VERSION.RELEASE,
+                                Build.VERSION.SDK_INT
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FilledTonalButton(
+                            onClick = onCheckSelfUpdate,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_about_check_update))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onOpenProjectUrl("https://github.com/balalev/UpDroid") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_about_github))
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showAddRepoDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddRepoDialog = false },
+            title = { Text(stringResource(R.string.settings_add_custom_repo)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_custom_repo_presets),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (preset in CustomFDroidRepo.PRESETS) {
+                            SuggestionChip(
+                                onClick = {
+                                    newRepoName = preset.name
+                                    newRepoUrl = preset.url
+                                },
+                                label = { Text(preset.name) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newRepoName,
+                        onValueChange = { newRepoName = it },
+                        label = { Text(stringResource(R.string.settings_custom_repo_name)) },
+                        placeholder = { Text("microG") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newRepoUrl,
+                        onValueChange = { newRepoUrl = it },
+                        label = { Text(stringResource(R.string.settings_custom_repo_url)) },
+                        placeholder = { Text("https://microg.org/fdroid/repo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onAddCustomFDroidRepo(newRepoName, newRepoUrl)
+                        newRepoName = ""
+                        newRepoUrl = ""
+                        showAddRepoDialog = false
+                    },
+                    enabled = newRepoUrl.trim().startsWith("https://") || newRepoUrl.trim().startsWith("http://")
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddRepoDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }
 

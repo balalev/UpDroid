@@ -50,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,6 +59,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -72,6 +78,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import com.balalev.updroid.ui.AppLanguage
+import com.balalev.updroid.ui.AppLanguageHelper
+import com.balalev.updroid.ui.KeyboardShortcutHandler
+import com.balalev.updroid.ui.LaunchShortcutTarget
+import com.balalev.updroid.ui.ShortcutAction
+import com.balalev.updroid.ui.ShortcutIntentResolver
 import com.balalev.updroid.ui.UpDroidViewModel
 import com.balalev.updroid.ui.navigation.TopLevelBackStack
 import com.balalev.updroid.ui.screens.AppsScreen
@@ -126,6 +138,7 @@ class MainActivity : ComponentActivity() {
     private var showNotificationRationale by mutableStateOf(false)
     private var showInstallPermissionDialog by mutableStateOf(false)
     private var pendingSnackbar by mutableStateOf<String?>(null)
+    private var pendingShortcutTarget by mutableStateOf<LaunchShortcutTarget?>(null)
 
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { _, _ ->
@@ -188,10 +201,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private val localApkPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                viewModel.installLocalApkUri(uri)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
+        pendingShortcutTarget = ShortcutIntentResolver.resolve(intent?.action)
 
         try {
             Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
@@ -210,13 +231,27 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     externalSnackbarMessage = pendingSnackbar,
                     onConsumeExternalSnackbar = { pendingSnackbar = null },
+                    shortcutTarget = pendingShortcutTarget,
+                    onConsumeShortcutTarget = { pendingShortcutTarget = null },
+                    currentLanguage = AppLanguageHelper.getCurrentLanguage(this@MainActivity),
+                    onLanguageChange = { lang -> AppLanguageHelper.setLanguage(this@MainActivity, lang) },
                     onRequestNotificationPermission = ::requestNotificationPermissionSafely,
                     onRequestInstallPermission = { showInstallPermissionDialog = true },
                     onOpenExternalUrl = ::openExternalUrl,
                     onOpenApp = ::launchInstalledApp,
                     onOpenAppSystemSettings = ::openAppDetailsSettings,
                     onExportBackup = { exportBackupLauncher.launch("updroid-backup.json") },
-                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
+                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onInstallLocalApk = {
+                        localApkPickerLauncher.launch(
+                            arrayOf(
+                                "application/vnd.android.package-archive",
+                                "application/octet-stream",
+                                "application/zip",
+                                "*/*"
+                            )
+                        )
+                    }
                 )
 
                 if (showNotificationRationale) {
@@ -264,6 +299,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingShortcutTarget = ShortcutIntentResolver.resolve(intent.action)
     }
 
     override fun onDestroy() {
@@ -339,13 +380,18 @@ private fun UpDroidAppContent(
     viewModel: UpDroidViewModel,
     externalSnackbarMessage: String?,
     onConsumeExternalSnackbar: () -> Unit,
+    shortcutTarget: LaunchShortcutTarget?,
+    onConsumeShortcutTarget: () -> Unit,
+    currentLanguage: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestInstallPermission: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
     onOpenApp: (String) -> Unit,
     onOpenAppSystemSettings: (String) -> Unit,
     onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
+    onImportBackup: () -> Unit,
+    onInstallLocalApk: () -> Unit
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -356,6 +402,8 @@ private fun UpDroidAppContent(
     val searchSnapshot by viewModel.searchSnapshot.collectAsStateWithLifecycle()
     val installStates by viewModel.installStates.collectAsStateWithLifecycle()
     val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val updateHistory by viewModel.updateHistory.collectAsStateWithLifecycle()
+    val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
 
     val topLevelBackStack = rememberSaveable(
         saver = Saver<TopLevelBackStack<Any>, String>(
@@ -383,6 +431,7 @@ private fun UpDroidAppContent(
         TopLevelBackStack<Any>(UpdatesRoute)
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val useNavigationRail = screenWidthDp >= 600
     val navBarInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -396,6 +445,21 @@ private fun UpDroidAppContent(
         if (externalSnackbarMessage != null) {
             snackbarHostState.showSnackbar(externalSnackbarMessage)
             onConsumeExternalSnackbar()
+        }
+    }
+
+    LaunchedEffect(shortcutTarget) {
+        when (shortcutTarget) {
+            LaunchShortcutTarget.CHECK_UPDATES -> {
+                topLevelBackStack.addTopLevel(UpdatesRoute)
+                viewModel.scanForUpdates(forceRefreshCache = true)
+                onConsumeShortcutTarget()
+            }
+            LaunchShortcutTarget.SEARCH -> {
+                topLevelBackStack.addTopLevel(SearchRoute)
+                onConsumeShortcutTarget()
+            }
+            null -> Unit
         }
     }
 
@@ -429,6 +493,7 @@ private fun UpDroidAppContent(
                     UpdatesScreen(
                         scanSnapshot = scanSnapshot,
                         installStates = installStates,
+                        updateHistory = updateHistory,
                         extraBottomPadding = extraBottomPadding,
                         onRefresh = { force -> viewModel.scanForUpdates(forceRefreshCache = force) },
                         onInstallClick = { update -> viewModel.downloadAndInstall(update) },
@@ -436,22 +501,34 @@ private fun UpDroidAppContent(
                         onOpenUrl = onOpenExternalUrl,
                         onUpdateAllClick = { viewModel.updateAllAvailable() },
                         onIgnoreVersion = { update -> viewModel.ignoreUpdateVersion(update) },
-                        onIgnoreApp = { pkg -> viewModel.toggleIgnoreApp(pkg) }
+                        onIgnoreApp = { pkg -> viewModel.toggleIgnoreApp(pkg) },
+                        onSaveApk = { update -> viewModel.saveUpdateApkToDownloads(update) },
+                        onClearHistory = viewModel::clearUpdateHistory,
+                        onRateLimitClick = {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.github_rate_limit_message)
+                                )
+                            }
+                        }
                     )
                 }
                 entry<SearchRoute> {
-                    val installedPackageNames = remember(installedApps) {
-                        installedApps.mapTo(HashSet()) { it.packageName }
+                    val installedByPackage = remember(installedApps) {
+                        installedApps.associateBy { it.packageName }
                     }
                     SearchScreen(
                         query = searchQuery,
                         selectedSources = searchSources,
                         searchSnapshot = searchSnapshot,
                         installStates = installStates,
-                        installedPackages = installedPackageNames,
+                        installedAppsByPackage = installedByPackage,
+                        recentSearches = settings.recentSearches,
                         extraBottomPadding = extraBottomPadding,
                         onQueryChange = viewModel::onSearchQueryChange,
                         onSearchSubmit = viewModel::executeSearchNow,
+                        onSelectRecentSearch = viewModel::selectRecentSearch,
+                        onClearRecentSearches = viewModel::clearRecentSearches,
                         onToggleSource = viewModel::toggleSearchSource,
                         onInstallClick = { result -> viewModel.downloadAndInstall(result) },
                         onOpenApp = onOpenApp,
@@ -459,29 +536,44 @@ private fun UpDroidAppContent(
                     )
                 }
                 entry<AppsRoute> {
+                    val linkedPackages = remember(settings.trackedRepos) {
+                        settings.trackedRepos.mapTo(HashSet()) { it.packageName }
+                    }
                     AppsScreen(
                         installedApps = installedApps,
                         ignoredPackages = settings.ignoredPackages,
+                        linkedPackages = linkedPackages,
+                        pinnedAppSources = settings.pinnedAppSources,
                         extraBottomPadding = extraBottomPadding,
                         onToggleIgnore = viewModel::toggleIgnoreApp,
                         onLinkRepo = viewModel::addTrackedRepo,
+                        onPinSource = viewModel::setPinnedAppSource,
                         onLoadSignature = viewModel::getAppSha256Signature,
                         onOpenApp = onOpenApp,
-                        onOpenAppSystemSettings = onOpenAppSystemSettings
+                        onOpenAppSystemSettings = onOpenAppSystemSettings,
+                        onExportApk = viewModel::exportInstalledApk
                     )
                 }
                 entry<SettingsRoute> {
                     SettingsScreen(
                         settings = settings,
                         shizukuStatus = shizukuStatus,
+                        cacheSizeBytes = cacheSizeBytes,
+                        currentLanguage = currentLanguage,
                         extraBottomPadding = extraBottomPadding,
                         onToggleSource = viewModel::setSourceEnabled,
+                        onMoveSourcePriority = viewModel::moveSourcePriority,
+                        onAddCustomFDroidRepo = viewModel::addCustomFDroidRepo,
+                        onToggleCustomFDroidRepo = viewModel::toggleCustomFDroidRepo,
+                        onRemoveCustomFDroidRepo = viewModel::removeCustomFDroidRepo,
                         onUseShizukuChange = viewModel::setUseShizuku,
+                        onAutoUpdateWithShizukuChange = viewModel::setAutoUpdateWithShizuku,
                         onRequestShizukuPermission = viewModel::requestShizukuPermission,
                         onRefreshShizukuStatus = viewModel::refreshShizukuStatus,
                         onRemoveTrackedRepo = viewModel::removeTrackedRepo,
                         onSaveGithubToken = viewModel::setGithubToken,
                         onThemeModeChange = viewModel::setThemeMode,
+                        onLanguageChange = onLanguageChange,
                         onDynamicColorChange = viewModel::setDynamicColor,
                         onShowSystemAppsChange = viewModel::setShowSystemApps,
                         onIncludePreReleasesChange = viewModel::setIncludePreReleases,
@@ -491,15 +583,36 @@ private fun UpDroidAppContent(
                         onExportBackup = onExportBackup,
                         onImportBackup = onImportBackup,
                         onClearIgnoredVersions = viewModel::clearIgnoredVersions,
-                        onClearCache = viewModel::clearAllCaches
+                        onClearCache = viewModel::clearAllCaches,
+                        onInstallLocalApk = onInstallLocalApk,
+                        onCheckSelfUpdate = {
+                            topLevelBackStack.addTopLevel(UpdatesRoute)
+                            viewModel.scanForUpdates(forceRefreshCache = true)
+                        },
+                        onOpenProjectUrl = onOpenExternalUrl
                     )
                 }
             }
         )
     }
 
+    val shortcutModifier = Modifier.onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (KeyboardShortcutHandler.resolve(keyEvent.isCtrlPressed, keyEvent.key)) {
+            ShortcutAction.REFRESH -> {
+                viewModel.scanForUpdates(forceRefreshCache = true)
+                true
+            }
+            ShortcutAction.SEARCH -> {
+                topLevelBackStack.addTopLevel(SearchRoute)
+                true
+            }
+            null -> false
+        }
+    }
+
     if (useNavigationRail) {
-        Row(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize().then(shortcutModifier)) {
             NavigationRail(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
@@ -537,7 +650,7 @@ private fun UpDroidAppContent(
         }
     } else {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(shortcutModifier),
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,

@@ -18,6 +18,7 @@ object NotificationHelper {
 
     const val CHANNEL_UPDATES = "updroid_updates"
     private const val NOTIFICATION_ID_UPDATES = 1001
+    private const val NOTIFICATION_ID_AUTO_UPDATED = 1002
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -78,6 +79,51 @@ object NotificationHelper {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_UPDATES, notification)
         } catch (_: SecurityException) {
             // Permission may be revoked at runtime; fail gracefully.
+        }
+    }
+
+    fun showAutoUpdatedNotification(context: Context, updated: List<AppUpdate>) {
+        if (updated.isEmpty()) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = context.getString(
+            com.balalev.updroid.R.string.notif_auto_updated_title,
+            updated.size
+        )
+        val summaryNames = updated.take(5).joinToString(", ") { "${it.appName} (${it.newVersionName})" }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText(summaryNames)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summaryNames))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_AUTO_UPDATED, notification)
+        } catch (_: SecurityException) {
         }
     }
 }

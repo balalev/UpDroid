@@ -33,8 +33,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Card
@@ -45,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -56,6 +59,7 @@ import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -79,20 +83,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.balalev.updroid.R
+import com.balalev.updroid.data.source.GitHubRateLimitException
 import com.balalev.updroid.domain.ScanSnapshot
+import com.balalev.updroid.domain.UpdateEngine
 import com.balalev.updroid.domain.model.AppUpdate
 import com.balalev.updroid.domain.model.InstallTaskState
+import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.domain.model.SourceScanStatus
+import com.balalev.updroid.domain.model.UpdateHistoryEntry
 import com.balalev.updroid.ui.components.InstalledAppIcon
+import com.balalev.updroid.ui.components.MarkdownChangelog
 import com.balalev.updroid.ui.components.SourceBadge
 import com.balalev.updroid.ui.components.VersionTransitionPill
 import com.balalev.updroid.ui.components.formatFileSize
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun UpdatesScreen(
     scanSnapshot: ScanSnapshot,
     installStates: Map<String, InstallTaskState>,
+    updateHistory: List<UpdateHistoryEntry> = emptyList(),
     extraBottomPadding: Dp = 0.dp,
     onRefresh: (forceRefreshCache: Boolean) -> Unit,
     onInstallClick: (AppUpdate) -> Unit,
@@ -101,13 +113,24 @@ fun UpdatesScreen(
     onUpdateAllClick: () -> Unit,
     onIgnoreVersion: (AppUpdate) -> Unit,
     onIgnoreApp: (String) -> Unit,
+    onSaveApk: (AppUpdate) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    onRateLimitClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val packageManager = LocalContext.current.packageManager
     val gridState = rememberLazyGridState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var changelogUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var selectedSourceFilter by remember { mutableStateOf<SourceId?>(null) }
     var userScrolledAway by remember { mutableStateOf(false) }
+
+    val displayedUpdates = remember(scanSnapshot.updates, selectedSourceFilter) {
+        val filter = selectedSourceFilter
+        if (filter == null) scanSnapshot.updates
+        else scanSnapshot.updates.filter { it.sourceId == filter }
+    }
 
     LaunchedEffect(gridState.isScrollInProgress, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
         if (gridState.isScrollInProgress) {
@@ -169,6 +192,12 @@ fun UpdatesScreen(
                         )
                     }
                 }
+                IconButton(onClick = { showHistorySheet = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = stringResource(R.string.history_title)
+                    )
+                }
                 IconButton(onClick = { onRefresh(true) }) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -182,7 +211,21 @@ fun UpdatesScreen(
         )
 
         if (scanSnapshot.sourceStatuses.isNotEmpty()) {
-            SourceStatusStrip(statuses = scanSnapshot.sourceStatuses)
+            SourceStatusStrip(
+                statuses = scanSnapshot.sourceStatuses,
+                selectedSource = selectedSourceFilter,
+                onSourceClick = { status ->
+                    if (status.error == GitHubRateLimitException.ERROR_CODE) {
+                        onRateLimitClick()
+                    } else {
+                        selectedSourceFilter = if (selectedSourceFilter == status.sourceId) {
+                            null
+                        } else {
+                            status.sourceId
+                        }
+                    }
+                }
+            )
         }
 
         AnimatedVisibility(visible = scanSnapshot.isScanning && scanSnapshot.updates.isNotEmpty()) {
@@ -253,7 +296,7 @@ fun UpdatesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(
-                        items = scanSnapshot.updates,
+                        items = displayedUpdates,
                         key = { it.packageName },
                         contentType = { "update_card" }
                     ) { update ->
@@ -267,7 +310,8 @@ fun UpdatesScreen(
                             onOpenBrowser = { update.externalPageUrl?.let(onOpenUrl) },
                             onShowChangelog = { changelogUpdate = update },
                             onIgnoreVersion = { onIgnoreVersion(update) },
-                            onIgnoreApp = { onIgnoreApp(update.packageName) }
+                            onIgnoreApp = { onIgnoreApp(update.packageName) },
+                            onSaveApk = { onSaveApk(update) }
                         )
                     }
                 }
@@ -297,12 +341,113 @@ fun UpdatesScreen(
                 Spacer(Modifier.height(6.dp))
                 SourceBadge(sourceId = update.sourceId)
                 Spacer(Modifier.height(16.dp))
-                Text(
-                    text = update.changelog?.ifBlank { null }
-                        ?: stringResource(R.string.changelog_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val notes = update.changelog?.ifBlank { null }
+                if (notes != null) {
+                    MarkdownChangelog(markdown = notes)
+                } else {
+                    Text(
+                        text = stringResource(R.string.changelog_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+    if (showHistorySheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showHistorySheet = false },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.history_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (updateHistory.isNotEmpty()) {
+                        TextButton(onClick = onClearHistory) {
+                            Text(stringResource(R.string.history_clear))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (updateHistory.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.history_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    updateHistory.forEachIndexed { idx, entry ->
+                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = entry.appName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                        .format(Date(entry.timestampMillis)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SourceBadge(sourceId = entry.sourceId)
+                                if (entry.fromVersion.isNotBlank()) {
+                                    VersionTransitionPill(
+                                        currentVersion = entry.fromVersion,
+                                        newVersion = entry.toVersion
+                                    )
+                                } else {
+                                    Text(
+                                        text = entry.toVersion,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (entry.autoInstalled) {
+                                    Text(
+                                        text = stringResource(R.string.history_auto_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < updateHistory.lastIndex) {
+                            HorizontalDivider()
+                        }
+                    }
+                }
             }
         }
     }
@@ -310,7 +455,11 @@ fun UpdatesScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SourceStatusStrip(statuses: List<SourceScanStatus>) {
+private fun SourceStatusStrip(
+    statuses: List<SourceScanStatus>,
+    selectedSource: SourceId?,
+    onSourceClick: (SourceScanStatus) -> Unit
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -320,9 +469,16 @@ private fun SourceStatusStrip(statuses: List<SourceScanStatus>) {
             key = { it.sourceId.name },
             contentType = { "source_status" }
         ) { status ->
+            val isSelected = selectedSource == status.sourceId
+            val isRateLimited = status.error == GitHubRateLimitException.ERROR_CODE
             Surface(
+                onClick = { onSourceClick(status) },
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                color = when {
+                    isRateLimited -> MaterialTheme.colorScheme.errorContainer
+                    isSelected -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -340,17 +496,23 @@ private fun SourceStatusStrip(statuses: List<SourceScanStatus>) {
                         else -> Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp)
                         )
                     }
                     Text(
-                        text = if (!status.isRunning && status.foundCount > 0) {
-                            "${status.sourceId.displayName} (${status.foundCount})"
-                        } else {
-                            status.sourceId.displayName
+                        text = when {
+                            isRateLimited -> stringResource(R.string.github_rate_limit_chip)
+                            !status.isRunning && status.foundCount > 0 ->
+                                "${status.sourceId.displayName} (${status.foundCount})"
+                            else -> status.sourceId.displayName
                         },
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            isRateLimited -> MaterialTheme.colorScheme.onErrorContainer
+                            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }
@@ -369,19 +531,29 @@ private fun UpdateItemCard(
     onOpenBrowser: () -> Unit,
     onShowChangelog: () -> Unit,
     onIgnoreVersion: () -> Unit,
-    onIgnoreApp: () -> Unit
+    onIgnoreApp: () -> Unit,
+    onSaveApk: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isSelfUpdate = update.packageName == UpdateEngine.SELF_PACKAGE_NAME
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (isSelfUpdate) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         ),
         border = BorderStroke(
-            width = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            width = if (isSelfUpdate) 1.5.dp else 0.5.dp,
+            color = if (isSelfUpdate) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            }
         )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -568,6 +740,16 @@ private fun UpdateItemCard(
                                 onShowChangelog()
                             }
                         )
+                        if (!update.downloadUrl.isNullOrBlank()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_save_apk)) },
+                                leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSaveApk()
+                                }
+                            )
+                        }
                         if (!update.externalPageUrl.isNullOrBlank()) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_open_browser)) },

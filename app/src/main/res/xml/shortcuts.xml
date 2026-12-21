@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="check_updates"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_refresh"
+        android:shortcutShortLabel="@string/shortcut_check_updates_short"
+        android:shortcutLongLabel="@string/shortcut_check_updates_long">
+        <intent
+            android:action="com.balalev.updroid.ACTION_CHECK_UPDATES"
+            android:targetPackage="com.balalev.updroid"
+            android:targetClass="com.balalev.updroid.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search_apps"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_updroid"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="com.balalev.updroid.ACTION_SEARCH"
+            android:targetPackage="com.balalev.updroid"
+            android:targetClass="com.balalev.updroid.MainActivity" />
+    </shortcut>
+</shortcuts>

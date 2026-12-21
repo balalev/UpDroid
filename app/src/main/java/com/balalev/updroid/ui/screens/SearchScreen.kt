@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +46,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -64,7 +69,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.balalev.updroid.R
 import com.balalev.updroid.domain.SearchSnapshot
+import com.balalev.updroid.domain.VersionComparator
 import com.balalev.updroid.domain.model.InstallTaskState
+import com.balalev.updroid.domain.model.InstalledApp
 import com.balalev.updroid.domain.model.SearchResult
 import com.balalev.updroid.domain.model.SourceId
 import com.balalev.updroid.ui.components.ExpressiveSearchBar
@@ -72,17 +79,54 @@ import com.balalev.updroid.ui.components.RemoteAppIcon
 import com.balalev.updroid.ui.components.SourceBadge
 import com.balalev.updroid.ui.components.formatFileSize
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+enum class SearchCardAction {
+    INSTALL,
+    UPDATE,
+    OPEN_APP,
+    OPEN_EXTERNAL
+}
+
+object SearchActionResolver {
+    fun resolve(
+        result: SearchResult,
+        installedApp: InstalledApp?,
+        installState: InstallTaskState
+    ): SearchCardAction {
+        if (installState is InstallTaskState.Success) {
+            return SearchCardAction.OPEN_APP
+        }
+        val isDirect = !result.downloadUrl.isNullOrBlank()
+        if (installedApp != null) {
+            val hasNewer = VersionComparator.isNewer(
+                installedVersionCode = installedApp.versionCode,
+                installedVersionName = installedApp.versionName,
+                remoteVersionCode = result.versionCode,
+                remoteVersionName = result.versionName
+            )
+            return when {
+                hasNewer && isDirect -> SearchCardAction.UPDATE
+                hasNewer -> SearchCardAction.OPEN_EXTERNAL
+                else -> SearchCardAction.OPEN_APP
+            }
+        }
+        return if (isDirect) SearchCardAction.INSTALL else SearchCardAction.OPEN_EXTERNAL
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     query: String,
     selectedSources: Set<SourceId>,
     searchSnapshot: SearchSnapshot,
     installStates: Map<String, InstallTaskState>,
-    installedPackages: Set<String> = emptySet(),
+    installedAppsByPackage: Map<String, InstalledApp> = emptyMap(),
+    recentSearches: List<String> = emptyList(),
     extraBottomPadding: Dp = 0.dp,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
+    onSelectRecentSearch: (String) -> Unit = onQueryChange,
+    onClearRecentSearches: () -> Unit = {},
     onToggleSource: (SourceId) -> Unit,
     onInstallClick: (SearchResult) -> Unit,
     onOpenApp: (String) -> Unit = {},
@@ -160,18 +204,59 @@ fun SearchScreen(
         }
 
         if (query.trim().length < 2) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.search_hint_min_chars),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+            if (recentSearches.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.search_recent_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(onClick = onClearRecentSearches) {
+                            Text(stringResource(R.string.history_clear))
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (recent in recentSearches) {
+                            SuggestionChip(
+                                onClick = { onSelectRecentSearch(recent) },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.History,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(recent) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_hint_min_chars),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else if (searchSnapshot.results.isEmpty() && !searchSnapshot.isSearching) {
             Box(
@@ -207,12 +292,15 @@ fun SearchScreen(
                     contentType = { "search_result" }
                 ) { result ->
                     val state = installStates[result.packageName] ?: InstallTaskState.Idle
-                    val isInstalled = result.packageName in installedPackages ||
-                        state is InstallTaskState.Success
+                    val cardAction = SearchActionResolver.resolve(
+                        result = result,
+                        installedApp = installedAppsByPackage[result.packageName],
+                        installState = state
+                    )
                     SearchResultCard(
                         result = result,
                         installState = state,
-                        isInstalled = isInstalled,
+                        cardAction = cardAction,
                         onInstallClick = { onInstallClick(result) },
                         onOpenApp = { onOpenApp(result.packageName) },
                         onCancelDownload = { onCancelDownload(result.packageName) }
@@ -228,7 +316,7 @@ fun SearchScreen(
 private fun SearchResultCard(
     result: SearchResult,
     installState: InstallTaskState,
-    isInstalled: Boolean,
+    cardAction: SearchCardAction,
     onInstallClick: () -> Unit,
     onOpenApp: () -> Unit,
     onCancelDownload: () -> Unit
@@ -348,7 +436,7 @@ private fun SearchResultCard(
             ) {
                 val isBusy = installState is InstallTaskState.Downloading ||
                     installState is InstallTaskState.Installing
-                if (isInstalled && !isBusy) {
+                if (cardAction == SearchCardAction.OPEN_APP && !isBusy) {
                     FilledTonalButton(
                         onClick = onOpenApp,
                         shapes = ButtonDefaults.shapes(),
@@ -363,7 +451,12 @@ private fun SearchResultCard(
                         Text(text = stringResource(R.string.action_open))
                     }
                 } else {
-                    val isDirect = !result.downloadUrl.isNullOrBlank()
+                    val isDirect = cardAction == SearchCardAction.INSTALL || cardAction == SearchCardAction.UPDATE
+                    val labelRes = when (cardAction) {
+                        SearchCardAction.UPDATE -> R.string.action_update
+                        SearchCardAction.INSTALL -> R.string.action_install
+                        else -> R.string.action_open
+                    }
                     Button(
                         onClick = onInstallClick,
                         enabled = !isBusy,
@@ -376,11 +469,7 @@ private fun SearchResultCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(
-                                if (isDirect) R.string.action_install else R.string.action_open
-                            )
-                        )
+                        Text(text = stringResource(labelRes))
                     }
                 }
             }
